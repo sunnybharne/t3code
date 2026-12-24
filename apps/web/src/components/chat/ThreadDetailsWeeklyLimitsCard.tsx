@@ -75,7 +75,7 @@ export function ThreadDetailsWeeklyLimitsCard({
               : gt({ context: "remaining usage" })`Left`}
           </Link>
         </div>
-        <div className="grid grid-cols-[auto_minmax(3rem,1fr)_auto] gap-x-2.5 gap-y-0.5 text-xs">
+        <div className="flex flex-col gap-1 text-xs">
           {entries.map((entry) => (
             <WeeklyLimitRow key={entry.key} entry={entry} now={now} showUsed={showUsed} />
           ))}
@@ -112,16 +112,20 @@ function WeeklyLimitRow({
         }
       : null;
 
+  const resetLine = reset
+    ? reading && reading.accounts > 1 && reading.restoresPercent !== null
+      ? gt`+${{ percent: reading.restoresPercent }}% in ${{ duration: reset.duration }} · ${{ time: reset.time }}`
+      : gt`Resets in ${{ duration: reset.duration }} · ${{ time: reset.time }}`
+    : reading
+      ? null
+      : (entry.statusText ?? gt`Unavailable`);
+
   const timing = reading
     ? [
         reading.pace && reading.timeLeft !== null
           ? `${m(PACE_LABEL[reading.pace])} · ${gt`${{ timeLeft: reading.timeLeft }}% of the window left`}`
           : null,
-        reset
-          ? reading.accounts > 1 && reading.restoresPercent !== null
-            ? gt`+${{ percent: reading.restoresPercent }}% in ${{ duration: reset.duration }} · ${{ time: reset.time }}`
-            : gt`Resets in ${{ duration: reset.duration }} · ${{ time: reset.time }}`
-          : null,
+        resetLine,
       ].filter((detail): detail is string => detail !== null)
     : [];
 
@@ -141,20 +145,38 @@ function WeeklyLimitRow({
             to="/usage"
             onClick={openUsageLimits}
             aria-label={[title, ...timing].join(". ")}
-            className="group col-span-3 grid h-7 cursor-pointer grid-cols-subgrid items-center rounded-lg px-2.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-black/[0.06] data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12] dark:data-popup-open:bg-white/[0.08]"
+            className="group flex cursor-pointer flex-col gap-1 rounded-lg px-2.5 py-1.5 outline-none hover:bg-black/[0.035] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-black/[0.06] data-popup-open:bg-black/[0.035] dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12] dark:data-popup-open:bg-white/[0.08]"
           />
         }
       >
-        <span className="flex min-w-0 max-w-28 items-center gap-1.5 text-muted-foreground group-hover:text-foreground">
-          <ProviderInstanceIcon
-            driverKind={entry.driver}
-            displayName={entry.label}
-            iconClassName="size-3.5 shrink-0"
-          />
-          <span className="truncate">{entry.label}</span>
-        </span>
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground group-hover:text-foreground">
+            <ProviderInstanceIcon
+              driverKind={entry.driver}
+              displayName={entry.label}
+              iconClassName="size-3.5 shrink-0"
+            />
+            <span className="truncate">{entry.label}</span>
+          </span>
+          <span
+            className={cn(
+              "inline-flex shrink-0 items-center justify-end gap-0.5 text-end font-medium whitespace-nowrap tabular-nums",
+              !reading && "text-muted-foreground",
+              reading?.tone === "error"
+                ? "text-error"
+                : reading?.tone === "warning"
+                  ? "text-warning"
+                  : reading
+                    ? "text-foreground/90"
+                    : null,
+            )}
+          >
+            {reading?.ahead ? <TrendingUpIcon className="size-3" aria-hidden /> : null}
+            {valueText}
+          </span>
+        </div>
         {reading ? (
-          <span className="relative h-[3px] rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline">
+          <span className="relative h-[3px] w-full rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline">
             {reading.displayed > 0 ? (
               <span
                 className={cn(
@@ -177,22 +199,11 @@ function WeeklyLimitRow({
             ) : null}
           </span>
         ) : null}
-        <span
-          className={cn(
-            "inline-flex items-center justify-end gap-0.5 text-end font-medium whitespace-nowrap tabular-nums",
-            !reading && "col-span-2 text-muted-foreground",
-            reading?.tone === "error"
-              ? "text-error-foreground"
-              : reading?.tone === "warning"
-                ? "text-warning-foreground"
-                : reading
-                  ? "text-foreground/85"
-                  : null,
-          )}
-        >
-          {reading?.ahead ? <TrendingUpIcon className="size-3" aria-hidden /> : null}
-          {valueText}
-        </span>
+        {resetLine ? (
+          <span className="truncate text-3xs leading-tight text-muted-foreground/85 tabular-nums">
+            {resetLine}
+          </span>
+        ) : null}
       </TooltipTrigger>
       <TooltipPopup side="left" sideOffset={16}>
         <div className="flex flex-col gap-0.5 text-muted-foreground">
