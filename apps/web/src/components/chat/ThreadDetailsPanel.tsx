@@ -26,6 +26,7 @@ import {
   ThreadDetailsUsage,
   type ThreadDetailsUsageInput,
 } from "./ThreadDetailsUsage";
+import { ThreadDetailsWeeklyLimitsCard } from "./ThreadDetailsWeeklyLimitsCard";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
 import type { TaskListPlan } from "../../session-logic";
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
@@ -179,6 +180,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       threadRef={{ environmentId: props.environmentId, threadId: props.threadId }}
       anchor={props.anchor}
       handle={props.handle}
+      belowCard={
+        <ThreadDetailsWeeklyLimitsCard
+          environmentId={props.environmentId}
+          cwd={props.gitCwd}
+          sources={props.usage.sources}
+        />
+      }
       contentKey={`${order.join()}:${THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
         .map((item) => item.id)
         .join()}:${showChanges}`}
