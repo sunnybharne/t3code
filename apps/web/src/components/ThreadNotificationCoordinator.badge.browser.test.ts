@@ -638,3 +638,30 @@ it("notifies when a side chat finishes", async () => {
     params: { environmentId: EnvironmentId.make("one"), threadId: "parent" },
   });
 });
+
+it("keeps in-app thread toasts persistent until opened or replaced", async () => {
+  await using app = setup();
+  focused = true;
+  state.inApp = true;
+  let nextToastId = 0;
+  state.toast.mockImplementation(() => `toast-${(nextToastId += 1)}`);
+  app.start();
+
+  state.shells.set("one", shell({ hasPendingApprovals: true, pendingRequestId: "request-1" }));
+  await vi.waitFor(() => expect(state.toast).toHaveBeenCalledTimes(1));
+  expect(state.toast.mock.calls[0]?.[0]).toMatchObject({
+    timeout: 0,
+    title: "Approval needed",
+  });
+
+  state.shells.set("one", shell({ hasPendingApprovals: true, pendingRequestId: "request-2" }));
+  await vi.waitFor(() => expect(state.toast).toHaveBeenCalledTimes(2));
+  expect(state.closeToast).toHaveBeenCalledWith("toast-1");
+  expect(state.toast.mock.calls[1]?.[0]).toMatchObject({
+    timeout: 0,
+    title: "Approval needed",
+  });
+
+  app.openThread("one", "thread");
+  expect(state.closeToast).toHaveBeenCalledWith("toast-2");
+});
