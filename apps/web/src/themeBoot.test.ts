@@ -222,4 +222,13 @@ describe("index.html boot script", () => {
       }
     }
   });
+
+  it("scopes unlayered boot body colors to unthemed pages so custom themes own body text color", () => {
+    const styleMatch = indexHtml.match(/<style>([\s\S]*?)<\/style>/);
+    expect(styleMatch?.[1]).toBeTruthy();
+    const style = styleMatch![1]!;
+    expect(style).toContain("html:not([data-theme-id]) body");
+    expect(style).toContain("html.dark:not([data-theme-id]) body");
+    expect(style).not.toMatch(/html\.dark\s+body\s*\{/);
+  });
 });
