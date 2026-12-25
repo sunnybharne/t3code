@@ -1,0 +1,64 @@
+{
+  "favorites": [
+    {
+      "provider": "antigravity",
+      "model": "gemini-4-neon"
+    },
+    {
+      "provider": "antigravity",
+      "model": "claude-opus-5-5"
+    },
+    {
+      "provider": "claudeAgent",
+      "model": "claude-opus-5-6"
+    },
+    {
+      "provider": "claudeAgent",
+      "model": "claude-sonnet-5-6"
+    },
+    {
+      "provider": "antigravity",
+      "model": "gemini-helium"
+    },
+    {
+      "provider": "antigravity",
+      "model": "gemini-4-carbon"
+    }
+  ],
+  "defaultModelSelection": {
+    "instanceId": "antigravity",
+    "model": "gemini-4-neon",
+    "options": [
+      {
+        "id": "thought_level",
+        "value": "xhigh"
+      }
+    ]
+  },
+  "projectSettingsFolded": true,
+  "providerDisplayNamesMigrated": true,
+  "githubStarPromptDismissed": true,
+  "idleCompaction": "onReturn",
+  "threadGroupsEnabled": true,
+  "defaultTheme": "sunny-hq",
+  "defaultThemeSetAt": "2026-12-24T13:24:07.821Z",
+  "defaultAppearance": "dark",
+  "defaultAppearanceSetAt": "2026-12-24T13:24:07.821Z",
+  "providerInstances": {
+    "antigravity": {
+      "driver": "antigravity",
+      "enabled": true,
+      "usageAccess": "allowed"
+    },
+    "claudeAgent": {
+      "driver": "claudeAgent",
+      "usageAccess": "allowed"
+    },
+    "codex": {
+      "driver": "codex",
+      "enabled": true,
+      "usageAccess": "allowed"
+    }
+  },
+  "usageHistoryRetentionDays": "unlimited"
+}
