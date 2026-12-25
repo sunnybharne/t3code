@@ -100,15 +100,16 @@ export function ThreadDetailsWorkflowCard({
           onClick={openFullWorkflow}
           className="flex w-full cursor-pointer flex-col items-center rounded-xl px-2 py-2 text-center transition-colors hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
         >
-          <div className="relative w-full overflow-hidden rounded-(--radius) border border-border bg-card px-3 pt-3 pb-2.5">
-            <span
-              aria-hidden
-              className="absolute inset-x-0 top-0 h-[3px]"
-              style={{ backgroundColor: workflowAccentColor(tree.colorIndex) }}
-            />
+          <div
+            style={{
+              borderTopWidth: "3px",
+              borderTopColor: workflowAccentColor(tree.colorIndex),
+            }}
+            className="flex min-h-22 w-full items-center justify-center rounded-xl border border-border bg-card px-4 py-4"
+          >
             <div
               dir={textDirection(tree.title)}
-              className="line-clamp-2 break-words text-xs font-semibold leading-snug text-card-foreground"
+              className="line-clamp-3 break-words text-sm font-semibold leading-snug text-balance text-card-foreground"
             >
               {tree.title}
             </div>
