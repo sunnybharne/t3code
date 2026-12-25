@@ -8,7 +8,7 @@ import { threadFamilyRead } from "@t3tools/client-runtime/state/threads";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
-import { part, plural, useGT, useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import {
   ArrowUpRightIcon,
   CheckIcon,
@@ -17,7 +17,6 @@ import {
   PlusIcon,
   RotateCcwIcon,
   Trash2Icon,
-  WorkflowIcon,
   XIcon,
 } from "lucide-react";
 import { type FormEvent, useState } from "react";
@@ -40,11 +39,9 @@ import { selectThreadWorkflowState, useThreadWorkflowStore } from "~/threadWorkf
 
 import { useOpenThreadFamily } from "../ThreadRouteView";
 import { Button } from "../ui/button";
-import { ScrollArea } from "../ui/scroll-area";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import {
   buildThreadWorkflowTree,
-  countWorkflowDescendants,
   resolveWorkflowSubagentTitle,
   workflowAccentColor,
   type WorkflowDiagramNode,
@@ -135,13 +132,12 @@ function InlineDraftBox({ placeholder, onSubmit, onCancel }: InlineDraftBoxProps
   return (
     <form
       onSubmit={handleSubmit}
-      className="relative flex w-48 flex-col gap-2 overflow-hidden rounded-(--radius) border border-ring bg-card p-3 shadow-sm"
+      style={{
+        borderTopWidth: "3px",
+        borderTopColor: "var(--chart-2)",
+      }}
+      className="relative flex min-h-26 w-48 flex-col justify-center gap-2.5 rounded-xl border border-border bg-card px-4 py-4 shadow-sm"
     >
-      <span
-        aria-hidden
-        className="absolute inset-x-0 top-0 h-[3px]"
-        style={{ backgroundColor: "var(--chart-2)" }}
-      />
       <input
         autoFocus
         type="text"
@@ -154,9 +150,9 @@ function InlineDraftBox({ placeholder, onSubmit, onCancel }: InlineDraftBoxProps
           event.stopPropagation();
           if (event.key === "Escape") onCancel();
         }}
-        className="w-full rounded-sm border border-border bg-background px-2 py-1 text-xs text-foreground outline-none focus:border-ring"
+        className="w-full rounded-sm border border-border bg-background px-2 py-1 text-center text-xs text-foreground outline-none focus:border-ring"
       />
-      <div className="flex items-center justify-end gap-1">
+      <div className="flex items-center justify-center gap-1.5">
         <Button type="button" size="xs" variant="ghost" onClick={onCancel}>
           {gt`Cancel`}
         </Button>
@@ -196,7 +192,6 @@ function WorkflowNodeBranch(props: WorkflowNodeCardProps) {
   const accentColor = workflowAccentColor(node.colorIndex);
   const childCount = node.children.length + (props.isAddingChild ? 1 : 0);
   const canOpenSubagent = isSubagent && node.targetThreadId !== undefined;
-  const canAddChild = isRoot || isCustom;
   const addTargetParentId = isRoot ? null : node.id;
 
   const commitEdit = () => {
@@ -213,9 +208,13 @@ function WorkflowNodeBranch(props: WorkflowNodeCardProps) {
       <div
         data-workflow-node={node.id}
         data-workflow-node-kind={node.kind}
+        style={{
+          borderTopWidth: "3px",
+          borderTopColor: accentColor,
+        }}
         className={cn(
-          "group/wf-node relative flex flex-col overflow-hidden rounded-(--radius) border border-border bg-card text-center transition-colors",
-          isRoot ? "w-64 min-w-52 max-w-72 px-5 pt-4 pb-4" : "w-48 px-3.5 pt-3.5 pb-3",
+          "group/wf-node relative flex flex-col items-center justify-center rounded-xl border border-border bg-card text-center transition-colors",
+          isRoot ? "min-h-28 w-56 px-5 py-5" : "min-h-26 w-48 px-4 py-4",
           canOpenSubagent && "cursor-pointer hover:border-ring",
         )}
         onClick={
@@ -232,14 +231,8 @@ function WorkflowNodeBranch(props: WorkflowNodeCardProps) {
             : undefined
         }
       >
-        <span
-          aria-hidden
-          className="absolute inset-x-0 top-0 h-[3px]"
-          style={{ backgroundColor: accentColor }}
-        />
-
         {!isRoot ? (
-          <div className="mb-1.5 flex items-center justify-between gap-2">
+          <div className="pointer-events-none absolute inset-x-2 top-1.5 flex items-center justify-between gap-1 opacity-0 transition-opacity group-hover/wf-node:pointer-events-auto group-hover/wf-node:opacity-100 group-focus-within/wf-node:pointer-events-auto group-focus-within/wf-node:opacity-100">
             {isCustom ? (
               <SharedTooltipTrigger
                 render={
@@ -250,28 +243,24 @@ function WorkflowNodeBranch(props: WorkflowNodeCardProps) {
                       event.stopPropagation();
                       props.onCycleStatus(node.id);
                     }}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm px-1 py-0.5 text-2xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-sm px-1 py-0.5 text-2xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
                   >
                     <span
                       className={cn("size-2 shrink-0 rounded-full", statusDotClass(node.status))}
                       aria-hidden
                     />
-                    <span>{statusLabel(node.status, gt)}</span>
                   </button>
                 }
-                label={gt`Click to cycle status`}
+                label={statusLabel(node.status, gt)}
               />
             ) : (
-              <span className="inline-flex items-center gap-1.5 text-2xs text-muted-foreground">
-                <span
-                  className={cn("size-2 shrink-0 rounded-full", statusDotClass(node.status))}
-                  aria-hidden
-                />
-                <span>{statusLabel(node.status, gt)}</span>
-              </span>
+              <span
+                className={cn("ml-1 size-2 shrink-0 rounded-full", statusDotClass(node.status))}
+                aria-hidden
+              />
             )}
 
-            <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover/wf-node:opacity-100 group-focus-within/wf-node:opacity-100">
+            <div className="flex items-center gap-0.5">
               {canOpenSubagent ? (
                 <ArrowUpRightIcon className="size-3.5 text-muted-foreground" aria-hidden />
               ) : null}
@@ -337,7 +326,7 @@ function WorkflowNodeBranch(props: WorkflowNodeCardProps) {
 
         {props.isEditing && isCustom ? (
           <form
-            className="flex items-center gap-1"
+            className="flex w-full items-center gap-1"
             onSubmit={(event) => {
               event.preventDefault();
               commitEdit();
@@ -354,7 +343,7 @@ function WorkflowNodeBranch(props: WorkflowNodeCardProps) {
                 event.stopPropagation();
                 if (event.key === "Escape") props.onCancelEdit();
               }}
-              className="min-w-0 flex-1 rounded-sm border border-ring bg-background px-1.5 py-0.5 text-xs text-foreground outline-none"
+              className="min-w-0 flex-1 rounded-sm border border-ring bg-background px-1.5 py-0.5 text-center text-xs text-foreground outline-none"
             />
             <Button type="submit" size="icon-micro" variant="ghost" aria-label={gt`Save`}>
               <CheckIcon className="size-3" />
@@ -373,32 +362,13 @@ function WorkflowNodeBranch(props: WorkflowNodeCardProps) {
           <div
             dir={textDirection(node.title)}
             className={cn(
-              "min-w-0 break-words font-semibold text-balance text-card-foreground",
-              isRoot ? "text-sm leading-snug" : "text-xs leading-snug",
+              "min-w-0 break-words font-semibold leading-snug text-balance text-card-foreground",
+              isRoot ? "text-sm" : "text-xs",
             )}
           >
             {node.title}
           </div>
         )}
-
-        {isRoot && canAddChild ? (
-          <div className="absolute top-2 right-2 opacity-0 transition-opacity group-hover/wf-node:opacity-100 group-focus-within/wf-node:opacity-100">
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  size="icon-micro"
-                  variant="ghost"
-                  aria-label={gt`Add branch box`}
-                  onClick={() => props.onStartAddChild(addTargetParentId)}
-                >
-                  <PlusIcon className="size-3.5" />
-                </Button>
-              }
-              label={gt`Add branch box`}
-            />
-          </div>
-        ) : null}
       </div>
 
       {childCount > 0 ? (
@@ -467,6 +437,166 @@ function WorkflowNodeBranch(props: WorkflowNodeCardProps) {
   );
 }
 
+export interface ThreadWorkflowCanvasProps {
+  readonly tree: WorkflowDiagramNode;
+  readonly hasCustomNodes: boolean;
+  readonly onAddNode: (parentId: string | null, title: string) => void;
+  readonly onRenameNode: (nodeId: string, title: string) => void;
+  readonly onCycleNodeStatus: (nodeId: string) => void;
+  readonly onRemoveNode: (nodeId: string) => void;
+  readonly onResetCustomNodes: () => void;
+  readonly onOpenThread: (threadId: ThreadId) => void;
+}
+
+export function ThreadWorkflowCanvas({
+  tree,
+  hasCustomNodes,
+  onAddNode,
+  onRenameNode,
+  onCycleNodeStatus,
+  onRemoveNode,
+  onResetCustomNodes,
+  onOpenThread,
+}: ThreadWorkflowCanvasProps) {
+  const gt = useGT();
+  // `undefined` = closed, `null` = adding directly under root, `string` = adding under that custom node id.
+  const [addingParentId, setAddingParentId] = useState<string | null | undefined>(undefined);
+  const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
+  const [zoomIndex, setZoomIndex] = useState(DEFAULT_ZOOM_INDEX);
+
+  const zoom = ZOOM_STEPS[zoomIndex] ?? 1;
+
+  return (
+    <div
+      data-testid="thread-workflow-panel"
+      className="group/wf-canvas relative flex h-full min-h-0 flex-col"
+    >
+      <div className="scrollbar-gutter-both flex min-h-0 flex-1 overflow-auto">
+        <div className="m-auto p-8">
+          <div
+            className="origin-center transition-transform duration-150"
+            style={zoom === 1 ? undefined : { transform: `scale(${zoom})` }}
+          >
+            <WorkflowNodeBranch
+              node={tree}
+              isAddingChild={addingParentId === null}
+              isEditing={false}
+              addingParentId={addingParentId}
+              editingNodeId={editingNodeId}
+              onStartAddChild={(parentId) => {
+                setEditingNodeId(null);
+                setAddingParentId(parentId);
+              }}
+              onSubmitAddChild={(parentId, title) => {
+                onAddNode(parentId, title);
+                setAddingParentId(undefined);
+              }}
+              onCancelAddChild={() => setAddingParentId(undefined)}
+              onStartEdit={(nodeId) => {
+                setAddingParentId(undefined);
+                setEditingNodeId(nodeId);
+              }}
+              onSubmitEdit={(nodeId, title) => {
+                onRenameNode(nodeId, title);
+                setEditingNodeId(null);
+              }}
+              onCancelEdit={() => setEditingNodeId(null)}
+              onCycleStatus={onCycleNodeStatus}
+              onRemove={(nodeId) => {
+                if (editingNodeId === nodeId) setEditingNodeId(null);
+                if (addingParentId === nodeId) setAddingParentId(undefined);
+                onRemoveNode(nodeId);
+              }}
+              onOpenThread={onOpenThread}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="pointer-events-none absolute right-3 bottom-3 flex items-center gap-1 rounded-lg border border-border/80 bg-card/90 p-1 opacity-0 shadow-sm backdrop-blur-sm transition-opacity group-hover/wf-canvas:pointer-events-auto group-hover/wf-canvas:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
+        <SharedTooltipTrigger
+          render={
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              aria-label={gt`Add box`}
+              onClick={() => {
+                setEditingNodeId(null);
+                setAddingParentId(null);
+              }}
+            >
+              <PlusIcon className="size-3.5" />
+            </Button>
+          }
+          label={gt`Add box`}
+        />
+        <SharedTooltipTrigger
+          render={
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              aria-label={gt`Zoom out`}
+              disabled={zoomIndex <= 0}
+              onClick={() => setZoomIndex((current) => Math.max(0, current - 1))}
+            >
+              <MinusIcon className="size-3" />
+            </Button>
+          }
+          label={gt`Zoom out`}
+        />
+        <Button
+          type="button"
+          size="xs"
+          variant="ghost"
+          aria-label={gt`Reset zoom`}
+          onClick={() => setZoomIndex(DEFAULT_ZOOM_INDEX)}
+        >
+          <span className="tabular-nums">{Math.round(zoom * 100)}%</span>
+        </Button>
+        <SharedTooltipTrigger
+          render={
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              aria-label={gt`Zoom in`}
+              disabled={zoomIndex >= ZOOM_STEPS.length - 1}
+              onClick={() =>
+                setZoomIndex((current) => Math.min(ZOOM_STEPS.length - 1, current + 1))
+              }
+            >
+              <PlusIcon className="size-3" />
+            </Button>
+          }
+          label={gt`Zoom in`}
+        />
+        {hasCustomNodes ? (
+          <SharedTooltipTrigger
+            render={
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label={gt`Reset to chat box only`}
+                onClick={() => {
+                  setAddingParentId(undefined);
+                  setEditingNodeId(null);
+                  onResetCustomNodes();
+                }}
+              >
+                <RotateCcwIcon className="size-3" />
+              </Button>
+            }
+            label={gt`Reset to chat box only`}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export function ThreadWorkflowPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const m = useMessages();
@@ -485,11 +615,6 @@ export function ThreadWorkflowPanel({ threadRef }: { readonly threadRef: ScopedT
   const workflowState = useThreadWorkflowStore((state) =>
     selectThreadWorkflowState(state.byThreadKey, threadRef),
   );
-
-  // `undefined` = closed, `null` = adding directly under root, `string` = adding under that custom node id.
-  const [addingParentId, setAddingParentId] = useState<string | null | undefined>(undefined);
-  const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
-  const [zoomIndex, setZoomIndex] = useState(DEFAULT_ZOOM_INDEX);
 
   const overview = deriveThreadSubagentsOverview({
     currentThreadId: threadId,
@@ -511,10 +636,6 @@ export function ThreadWorkflowPanel({ threadRef }: { readonly threadRef: ScopedT
     resolveSubagentTitle: (row) => resolveWorkflowSubagentTitle(row, subagentFallback),
   });
 
-  const totalBoxes = 1 + countWorkflowDescendants(tree);
-  const zoom = ZOOM_STEPS[zoomIndex] ?? 1;
-  const hasCustomNodes = workflowState.nodes.length > 0;
-
   const handleOpenThread = (targetThreadId: ThreadId) => {
     const target = openSideThread({
       threadRef: scopeThreadRef(environmentId, targetThreadId),
@@ -530,145 +651,21 @@ export function ThreadWorkflowPanel({ threadRef }: { readonly threadRef: ScopedT
   };
 
   return (
-    <div data-testid="thread-workflow-panel" className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5">
-        <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-          <WorkflowIcon className="size-3.5 shrink-0" aria-hidden />
-          <span className="truncate tabular-nums">
-            {gt`${plural(
-              { count: totalBoxes },
-              {
-                one: part`${{ count: totalBoxes }} box`,
-                other: part`${{ count: totalBoxes }} boxes`,
-              },
-            )}`}
-          </span>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1">
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            onClick={() => {
-              setEditingNodeId(null);
-              setAddingParentId(null);
-            }}
-          >
-            <PlusIcon className="size-3" />
-            <span>{gt`Add box`}</span>
-          </Button>
-
-          <div className="flex items-center gap-0.5">
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label={gt`Zoom out`}
-                  disabled={zoomIndex <= 0}
-                  onClick={() => setZoomIndex((current) => Math.max(0, current - 1))}
-                >
-                  <MinusIcon className="size-3" />
-                </Button>
-              }
-              label={gt`Zoom out`}
-            />
-            <Button
-              type="button"
-              size="xs"
-              variant="ghost"
-              aria-label={gt`Reset zoom`}
-              onClick={() => setZoomIndex(DEFAULT_ZOOM_INDEX)}
-            >
-              <span className="tabular-nums">{Math.round(zoom * 100)}%</span>
-            </Button>
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label={gt`Zoom in`}
-                  disabled={zoomIndex >= ZOOM_STEPS.length - 1}
-                  onClick={() =>
-                    setZoomIndex((current) => Math.min(ZOOM_STEPS.length - 1, current + 1))
-                  }
-                >
-                  <PlusIcon className="size-3" />
-                </Button>
-              }
-              label={gt`Zoom in`}
-            />
-          </div>
-
-          {hasCustomNodes ? (
-            <SharedTooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label={gt`Reset to chat box only`}
-                  onClick={() => {
-                    setAddingParentId(undefined);
-                    setEditingNodeId(null);
-                    useThreadWorkflowStore.getState().resetThread(threadRef);
-                  }}
-                >
-                  <RotateCcwIcon className="size-3" />
-                </Button>
-              }
-              label={gt`Reset to chat box only`}
-            />
-          ) : null}
-        </div>
-      </div>
-
-      <ScrollArea scrollFade className="min-h-0 flex-1">
-        <div className="flex min-h-full min-w-full items-center justify-center p-8">
-          <div
-            className="origin-top transition-transform duration-150"
-            style={zoom === 1 ? undefined : { transform: `scale(${zoom})` }}
-          >
-            <WorkflowNodeBranch
-              node={tree}
-              isAddingChild={addingParentId === null}
-              isEditing={false}
-              addingParentId={addingParentId}
-              editingNodeId={editingNodeId}
-              onStartAddChild={(parentId) => {
-                setEditingNodeId(null);
-                setAddingParentId(parentId);
-              }}
-              onSubmitAddChild={(parentId, title) => {
-                useThreadWorkflowStore.getState().addNode(threadRef, { parentId, title });
-                setAddingParentId(undefined);
-              }}
-              onCancelAddChild={() => setAddingParentId(undefined)}
-              onStartEdit={(nodeId) => {
-                setAddingParentId(undefined);
-                setEditingNodeId(nodeId);
-              }}
-              onSubmitEdit={(nodeId, title) => {
-                useThreadWorkflowStore.getState().renameNode(threadRef, nodeId, title);
-                setEditingNodeId(null);
-              }}
-              onCancelEdit={() => setEditingNodeId(null)}
-              onCycleStatus={(nodeId) =>
-                useThreadWorkflowStore.getState().cycleNodeStatus(threadRef, nodeId)
-              }
-              onRemove={(nodeId) => {
-                if (editingNodeId === nodeId) setEditingNodeId(null);
-                if (addingParentId === nodeId) setAddingParentId(undefined);
-                useThreadWorkflowStore.getState().removeNode(threadRef, nodeId);
-              }}
-              onOpenThread={handleOpenThread}
-            />
-          </div>
-        </div>
-      </ScrollArea>
-    </div>
+    <ThreadWorkflowCanvas
+      tree={tree}
+      hasCustomNodes={workflowState.nodes.length > 0}
+      onAddNode={(parentId, title) =>
+        useThreadWorkflowStore.getState().addNode(threadRef, { parentId, title })
+      }
+      onRenameNode={(nodeId, title) =>
+        useThreadWorkflowStore.getState().renameNode(threadRef, nodeId, title)
+      }
+      onCycleNodeStatus={(nodeId) =>
+        useThreadWorkflowStore.getState().cycleNodeStatus(threadRef, nodeId)
+      }
+      onRemoveNode={(nodeId) => useThreadWorkflowStore.getState().removeNode(threadRef, nodeId)}
+      onResetCustomNodes={() => useThreadWorkflowStore.getState().resetThread(threadRef)}
+      onOpenThread={handleOpenThread}
+    />
   );
 }
