@@ -1879,6 +1879,16 @@ function OpenCommandPaletteDialog(props: {
         useRightPanelStore.getState().open(threadRef, "subagents");
       },
     });
+    actionItems.push({
+      kind: "action",
+      value: "action:open-thread-workflow",
+      searchTerms: ["workflow", "diagram", "graph", "nodes", "flow", "map", "panel"],
+      title: gt`Show workflow`,
+      icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "workflow");
+      },
+    });
   }
 
   if (activeThread !== null && canShareActiveThreadWithGuest) {

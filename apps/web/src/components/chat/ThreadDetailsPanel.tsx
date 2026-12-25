@@ -27,6 +27,7 @@ import {
   type ThreadDetailsUsageInput,
 } from "./ThreadDetailsUsage";
 import { ThreadDetailsWeeklyLimitsCard } from "./ThreadDetailsWeeklyLimitsCard";
+import { ThreadDetailsWorkflowCard } from "./ThreadDetailsWorkflowCard";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
 import type { TaskListPlan } from "../../session-logic";
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
@@ -181,11 +182,17 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       anchor={props.anchor}
       handle={props.handle}
       belowCard={
-        <ThreadDetailsWeeklyLimitsCard
-          environmentId={props.environmentId}
-          cwd={props.gitCwd}
-          sources={props.usage.sources}
-        />
+        <div className="flex flex-col gap-3">
+          <ThreadDetailsWorkflowCard
+            environmentId={props.environmentId}
+            threadId={props.threadId}
+          />
+          <ThreadDetailsWeeklyLimitsCard
+            environmentId={props.environmentId}
+            cwd={props.gitCwd}
+            sources={props.usage.sources}
+          />
+        </div>
       }
       contentKey={`${order.join()}:${THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
         .map((item) => item.id)
