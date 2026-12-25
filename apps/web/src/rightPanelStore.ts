@@ -9,6 +9,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import { useClosedViewStore } from "./closedViewStore";
+import { useThreadWorkflowStore } from "./threadWorkflowStore";
 import { createTabMergedStorage } from "./lib/storage";
 import type { LinkedThreadTarget } from "@t3tools/client-runtime/linked-thread";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -33,6 +34,7 @@ const RIGHT_PANEL_KINDS = [
   "issue",
   "thread",
   "linked-thread",
+  "workflow",
   "workflow-run",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
@@ -94,6 +96,7 @@ export type RightPanelSurface =
     }
   | { id: "pull-requests"; kind: "pull-requests" }
   | { id: "subagents"; kind: "subagents" }
+  | { id: "workflow"; kind: "workflow" }
   /**
    * An issue opened in the issues list's shared panel, or beside a thread. Like `pull-request`,
    * the reference lives in the id so several issues can stay open as peer tabs.
@@ -362,6 +365,8 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "subagents":
       return { id: "subagents", kind };
+    case "workflow":
+      return { id: "workflow", kind };
     case "device":
       return { id: "device", kind };
   }
@@ -1796,6 +1801,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
       removeThread: (ref) => {
         const threadKey = scopedThreadKey(ref);
         rightPanelStorage.forget(threadKey);
+        useThreadWorkflowStore.getState().removeThread(ref);
         set((state) => {
           if (
             !(threadKey in state.byThreadKey) &&

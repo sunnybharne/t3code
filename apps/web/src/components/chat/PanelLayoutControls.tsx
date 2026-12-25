@@ -4,6 +4,7 @@ import {
   SquareMenuIcon,
   Maximize2Icon,
   Minimize2Icon,
+  WorkflowIcon,
 } from "lucide-react";
 import { useGT } from "gt-react";
 import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
@@ -25,6 +26,7 @@ const THREAD_PANEL_HEADER_INSET_PX = 12;
 export interface PanelLayoutControlsProps {
   showThreadPanelControl?: boolean;
   showTerminalControl?: boolean;
+  showWorkflowControl?: boolean;
   showRightPanelControl?: boolean;
   terminalAvailable: boolean;
   terminalOpen: boolean;
@@ -33,18 +35,22 @@ export interface PanelLayoutControlsProps {
   threadPanelPresentation: ThreadPanelPresentation;
   threadPanelPopoverHandle?: ReturnType<typeof PopoverCreateHandle>;
   threadPanelShortcutLabel: string | null;
+  workflowAvailable?: boolean;
+  workflowOpen?: boolean;
   rightPanelAvailable: boolean;
   rightPanelOpen: boolean;
   rightPanelShortcutLabel: string | null;
   rightPanelUnavailableLabel?: string;
   onToggleTerminal: () => void;
   onToggleThreadPanel: () => void;
+  onToggleWorkflow?: (() => void) | undefined;
   onToggleRightPanel: () => void;
 }
 
 export const PanelLayoutControls = memo(function PanelLayoutControls({
   showThreadPanelControl = true,
   showTerminalControl = true,
+  showWorkflowControl = true,
   showRightPanelControl = true,
   terminalAvailable,
   terminalOpen,
@@ -53,12 +59,15 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   threadPanelPresentation,
   threadPanelPopoverHandle,
   threadPanelShortcutLabel,
+  workflowAvailable = false,
+  workflowOpen = false,
   rightPanelAvailable,
   rightPanelOpen,
   rightPanelShortcutLabel,
   rightPanelUnavailableLabel,
   onToggleTerminal,
   onToggleThreadPanel,
+  onToggleWorkflow,
   onToggleRightPanel,
 }: PanelLayoutControlsProps) {
   const gt = useGT();
@@ -124,6 +133,26 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
             disabled={!terminalAvailable}
           >
             <PanelBottomIcon className="size-4" />
+          </Toggle>
+        </SharedTooltipTrigger>
+      ) : null}
+      {showWorkflowControl && onToggleWorkflow ? (
+        <SharedTooltipTrigger
+          render={<span className="flex shrink-0" />}
+          label={workflowAvailable ? gt`Toggle workflow view` : gt`Workflow view is unavailable`}
+          side="bottom"
+        >
+          <Toggle
+            className="shrink-0 [-webkit-app-region:no-drag]"
+            pressed={workflowOpen}
+            onPressedChange={onToggleWorkflow}
+            aria-label={gt`Toggle workflow view`}
+            data-workflow-panel-toggle
+            variant="ghost"
+            size="sm"
+            disabled={!workflowAvailable}
+          >
+            <WorkflowIcon className="size-4" />
           </Toggle>
         </SharedTooltipTrigger>
       ) : null}
@@ -218,7 +247,12 @@ export function ThreadPanelHeaderControl(props: PanelLayoutControlsProps) {
       )}
       data-workspace-titlebar-controls
     >
-      <PanelLayoutControls {...props} showTerminalControl={false} showRightPanelControl={false} />
+      <PanelLayoutControls
+        {...props}
+        showTerminalControl={false}
+        showWorkflowControl={false}
+        showRightPanelControl={false}
+      />
     </div>
   );
 }
