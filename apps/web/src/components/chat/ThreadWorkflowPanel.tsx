@@ -1,28 +1,38 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
+import {
+  isAtomCommandInterrupted,
+  isAtomCommandOutcomeUnknown,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import { deriveThreadSubagentsOverview } from "@t3tools/client-runtime/state/thread-subagents";
 import { threadFamilyRead } from "@t3tools/client-runtime/state/threads";
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { CommandId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
+import { msg, useGT, useMessages } from "gt-react";
 import {
+  AlertCircleIcon,
   ArrowUpRightIcon,
   CheckIcon,
   MinusIcon,
   PencilIcon,
   PlusIcon,
   RotateCcwIcon,
+  SplitIcon,
   Trash2Icon,
   XIcon,
 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 
 import { openSideThread } from "~/lib/sideChatPane";
-import { cn } from "~/lib/utils";
+import { cn, newMessageId, newThreadId, randomUUID } from "~/lib/utils";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
 import {
   readThreadShell,
@@ -31,15 +41,30 @@ import {
   useQuietThreadProjection,
   useQuietThreadShell,
   useReopenedRemoteTasks,
+  useThreadRelationshipShells,
+  waitForThreadShell,
 } from "~/state/entities";
-import { threadFamilies } from "~/state/threads";
+import {
+  useEnvironmentConnected,
+  useEnvironmentProvidersIgnoringCheckedAt,
+} from "~/state/environments";
+import { useEnvironmentScope } from "~/state/session";
+import { threadEnvironment, threadFamilies } from "~/state/threads";
+import { useAtomCommand } from "~/state/use-atom-command";
+import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { textDirection } from "~/textDirection";
 import { buildThreadRouteParams } from "~/threadRoutes";
-import { selectThreadWorkflowState, useThreadWorkflowStore } from "~/threadWorkflowStore";
+import {
+  selectThreadWorkflowSplitChecks,
+  selectThreadWorkflowState,
+  useThreadWorkflowStore,
+} from "~/threadWorkflowStore";
 
 import { useOpenThreadFamily } from "../ThreadRouteView";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { Spinner } from "../ui/spinner";
+import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   buildThreadWorkflowTree,
   resolveWorkflowSubagentTitle,
@@ -47,9 +72,22 @@ import {
   type WorkflowDiagramNode,
   type WorkflowDiagramNodeStatus,
 } from "./threadWorkflowPanel.logic";
+import {
+  buildWorkflowSplitCheckPrompt,
+  buildWorkflowSplitCheckTitle,
+  deriveWorkflowSplitCheckView,
+  formatWorkflowSplitModelLabel,
+  resolveWorkflowSplitForkSourceThreadId,
+  resolveWorkflowSplitModelSelection,
+  WORKFLOW_SPLIT_ALL_KEY,
+  type WorkflowSplitCheckTarget,
+  type WorkflowSplitCheckView,
+} from "./threadWorkflowSplit.logic";
 
 const ZOOM_STEPS = [0.75, 0.9, 1, 1.15, 1.3] as const;
 const DEFAULT_ZOOM_INDEX = 2;
+const EMPTY_SPLIT_CHECK_VIEWS: Readonly<Record<string, WorkflowSplitCheckView>> = {};
+const EMPTY_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 
 function statusDotClass(status: WorkflowDiagramNodeStatus): string {
   switch (status) {
@@ -164,6 +202,95 @@ function InlineDraftBox({ placeholder, onSubmit, onCancel }: InlineDraftBoxProps
   );
 }
 
+interface NodeSplitCheckControlsProps {
+  readonly node: WorkflowDiagramNode;
+  readonly check: WorkflowSplitCheckView | undefined;
+  readonly enabled: boolean;
+  readonly modelLabel: string | null;
+  readonly onRequestSplitCheck: (target: WorkflowSplitCheckTarget) => void;
+  readonly onOpenSplitCheck: (threadId: ThreadId) => void;
+}
+
+function NodeSplitCheckControls({
+  node,
+  check,
+  enabled,
+  modelLabel,
+  onRequestSplitCheck,
+  onOpenSplitCheck,
+}: NodeSplitCheckControlsProps) {
+  const gt = useGT();
+  const status = check?.status ?? "idle";
+  const isChecking = status === "launching" || status === "running";
+  const checkThreadId = check?.threadId;
+  const hasSettledResult =
+    checkThreadId !== undefined && (status === "completed" || status === "error");
+
+  const splitLabel = isChecking
+    ? checkThreadId !== undefined
+      ? gt`Checking if task can be split (open analyzer)`
+      : gt`Starting task split check`
+    : modelLabel !== null
+      ? gt`Check if this task can be split (${{ model: modelLabel }})`
+      : gt`Check if this task can be split`;
+
+  const resultTooltip =
+    check?.summary ??
+    (status === "error" ? gt`Split check failed. Open thread.` : gt`View split check result`);
+
+  return (
+    <>
+      {hasSettledResult ? (
+        <SharedTooltipTrigger
+          render={
+            <Button
+              type="button"
+              size="icon-micro"
+              variant="ghost"
+              data-workflow-split-view={node.id}
+              aria-label={gt`View split check result`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenSplitCheck(checkThreadId);
+              }}
+            >
+              {status === "error" ? (
+                <AlertCircleIcon className="size-3 text-destructive" />
+              ) : (
+                <CheckIcon className="size-3 text-success" />
+              )}
+            </Button>
+          }
+          label={resultTooltip}
+        />
+      ) : null}
+      <SharedTooltipTrigger
+        render={
+          <Button
+            type="button"
+            size="icon-micro"
+            variant="ghost"
+            data-workflow-split-action={node.id}
+            aria-label={splitLabel}
+            disabled={isChecking ? checkThreadId === undefined : !enabled}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (isChecking && checkThreadId !== undefined) {
+                onOpenSplitCheck(checkThreadId);
+                return;
+              }
+              onRequestSplitCheck({ scope: "node", node });
+            }}
+          >
+            {isChecking ? <Spinner size="xs" /> : <SplitIcon className="size-3" />}
+          </Button>
+        }
+        label={splitLabel}
+      />
+    </>
+  );
+}
+
 interface WorkflowNodeCardProps {
   readonly node: WorkflowDiagramNode;
   readonly isAddingChild: boolean;
@@ -179,6 +306,11 @@ interface WorkflowNodeCardProps {
   readonly onOpenThread: (threadId: ThreadId) => void;
   readonly addingParentId: string | null | undefined;
   readonly editingNodeId: string | null;
+  readonly splitCheckEnabled: boolean;
+  readonly splitCheckModelLabel: string | null;
+  readonly splitChecksByKey: Readonly<Record<string, WorkflowSplitCheckView>>;
+  readonly onRequestSplitCheck?: ((target: WorkflowSplitCheckTarget) => void) | undefined;
+  readonly onOpenSplitCheck?: ((threadId: ThreadId) => void) | undefined;
 }
 
 function WorkflowNodeBranch(props: WorkflowNodeCardProps) {
@@ -193,6 +325,12 @@ function WorkflowNodeBranch(props: WorkflowNodeCardProps) {
   const childCount = node.children.length + (props.isAddingChild ? 1 : 0);
   const canOpenSubagent = isSubagent && node.targetThreadId !== undefined;
   const addTargetParentId = isRoot ? null : node.id;
+  const canSplitNode =
+    (isRoot || isSubagent) &&
+    props.onRequestSplitCheck !== undefined &&
+    props.onOpenSplitCheck !== undefined;
+  const nodeSplitCheck = props.splitChecksByKey[node.id];
+  const pinOverlayVisible = nodeSplitCheck !== undefined && nodeSplitCheck.status !== "idle";
 
   const commitEdit = () => {
     const trimmed = editValue.trim();
@@ -214,7 +352,11 @@ function WorkflowNodeBranch(props: WorkflowNodeCardProps) {
         }}
         className={cn(
           "group/wf-node relative flex flex-col items-center justify-center rounded-xl border border-border bg-card text-center transition-colors",
-          isRoot ? "min-h-28 w-56 px-5 py-5" : "min-h-26 w-48 px-4 py-4",
+          isRoot
+            ? "min-h-28 w-56 px-5 py-5"
+            : isSubagent
+              ? "min-h-26 w-48 px-4 pt-7 pb-4"
+              : "min-h-26 w-48 px-4 py-4",
           canOpenSubagent && "cursor-pointer hover:border-ring",
         )}
         onClick={
@@ -231,8 +373,37 @@ function WorkflowNodeBranch(props: WorkflowNodeCardProps) {
             : undefined
         }
       >
+        {isRoot && canSplitNode ? (
+          <div
+            className={cn(
+              "absolute top-1.5 right-2 flex items-center gap-0.5 transition-opacity",
+              pinOverlayVisible
+                ? "pointer-events-auto opacity-100"
+                : "pointer-events-none opacity-0 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 group-hover/wf-node:pointer-events-auto group-hover/wf-node:opacity-100 group-focus-within/wf-node:pointer-events-auto group-focus-within/wf-node:opacity-100",
+            )}
+          >
+            <NodeSplitCheckControls
+              node={node}
+              check={nodeSplitCheck}
+              enabled={props.splitCheckEnabled}
+              modelLabel={props.splitCheckModelLabel}
+              onRequestSplitCheck={props.onRequestSplitCheck!}
+              onOpenSplitCheck={props.onOpenSplitCheck!}
+            />
+          </div>
+        ) : null}
+
         {!isRoot ? (
-          <div className="pointer-events-none absolute inset-x-2 top-1.5 flex items-center justify-between gap-1 opacity-0 transition-opacity group-hover/wf-node:pointer-events-auto group-hover/wf-node:opacity-100 group-focus-within/wf-node:pointer-events-auto group-focus-within/wf-node:opacity-100">
+          <div
+            className={cn(
+              "absolute inset-x-2 top-1.5 flex items-center justify-between gap-1 transition-opacity",
+              pinOverlayVisible
+                ? "pointer-events-auto opacity-100"
+                : isSubagent
+                  ? "pointer-events-auto opacity-75 group-hover/wf-node:opacity-100 group-focus-within/wf-node:opacity-100"
+                  : "pointer-events-none opacity-0 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 group-hover/wf-node:pointer-events-auto group-hover/wf-node:opacity-100 group-focus-within/wf-node:pointer-events-auto group-focus-within/wf-node:opacity-100",
+            )}
+          >
             {isCustom ? (
               <SharedTooltipTrigger
                 render={
@@ -261,6 +432,16 @@ function WorkflowNodeBranch(props: WorkflowNodeCardProps) {
             )}
 
             <div className="flex items-center gap-0.5">
+              {canSplitNode ? (
+                <NodeSplitCheckControls
+                  node={node}
+                  check={nodeSplitCheck}
+                  enabled={props.splitCheckEnabled}
+                  modelLabel={props.splitCheckModelLabel}
+                  onRequestSplitCheck={props.onRequestSplitCheck!}
+                  onOpenSplitCheck={props.onOpenSplitCheck!}
+                />
+              ) : null}
               {canOpenSubagent ? (
                 <ArrowUpRightIcon className="size-3.5 text-muted-foreground" aria-hidden />
               ) : null}
@@ -412,6 +593,11 @@ function WorkflowNodeBranch(props: WorkflowNodeCardProps) {
                     onCycleStatus={props.onCycleStatus}
                     onRemove={props.onRemove}
                     onOpenThread={props.onOpenThread}
+                    splitCheckEnabled={props.splitCheckEnabled}
+                    splitCheckModelLabel={props.splitCheckModelLabel}
+                    splitChecksByKey={props.splitChecksByKey}
+                    onRequestSplitCheck={props.onRequestSplitCheck}
+                    onOpenSplitCheck={props.onOpenSplitCheck}
                   />
                 </div>
               );
@@ -446,6 +632,11 @@ export interface ThreadWorkflowCanvasProps {
   readonly onRemoveNode: (nodeId: string) => void;
   readonly onResetCustomNodes: () => void;
   readonly onOpenThread: (threadId: ThreadId) => void;
+  readonly splitCheckEnabled?: boolean | undefined;
+  readonly splitCheckModelLabel?: string | null | undefined;
+  readonly splitChecksByKey?: Readonly<Record<string, WorkflowSplitCheckView>> | undefined;
+  readonly onRequestSplitCheck?: ((target: WorkflowSplitCheckTarget) => void) | undefined;
+  readonly onOpenSplitCheck?: ((threadId: ThreadId) => void) | undefined;
 }
 
 export function ThreadWorkflowCanvas({
@@ -457,6 +648,11 @@ export function ThreadWorkflowCanvas({
   onRemoveNode,
   onResetCustomNodes,
   onOpenThread,
+  splitCheckEnabled = false,
+  splitCheckModelLabel = null,
+  splitChecksByKey = EMPTY_SPLIT_CHECK_VIEWS,
+  onRequestSplitCheck,
+  onOpenSplitCheck,
 }: ThreadWorkflowCanvasProps) {
   const gt = useGT();
   // `undefined` = closed, `null` = adding directly under root, `string` = adding under that custom node id.
@@ -465,12 +661,84 @@ export function ThreadWorkflowCanvas({
   const [zoomIndex, setZoomIndex] = useState(DEFAULT_ZOOM_INDEX);
 
   const zoom = ZOOM_STEPS[zoomIndex] ?? 1;
+  const workflowCheck = splitChecksByKey[WORKFLOW_SPLIT_ALL_KEY];
+  const workflowStatus = workflowCheck?.status ?? "idle";
+  const workflowChecking = workflowStatus === "launching" || workflowStatus === "running";
+  const workflowCheckThreadId = workflowCheck?.threadId;
+  const workflowHasResult =
+    workflowCheckThreadId !== undefined &&
+    (workflowStatus === "completed" || workflowStatus === "error");
+
+  const topSplitTooltip = workflowChecking
+    ? workflowCheckThreadId !== undefined
+      ? gt`Checking workflow tasks for split opportunities. Click to open analyzer.`
+      : gt`Starting task split check`
+    : splitCheckModelLabel !== null
+      ? gt`Check if running tasks can be split into parallel sub-tasks (${{ model: splitCheckModelLabel }})`
+      : gt`Check if running tasks can be split into parallel sub-tasks`;
+
+  const topResultTooltip =
+    workflowCheck?.summary ??
+    (workflowStatus === "error"
+      ? gt`Split check failed. Click to view.`
+      : gt`Open split check result`);
 
   return (
     <div
       data-testid="thread-workflow-panel"
       className="group/wf-canvas relative flex h-full min-h-0 flex-col"
     >
+      {onRequestSplitCheck !== undefined && onOpenSplitCheck !== undefined ? (
+        <div className="absolute top-3 right-3 z-10 flex items-center gap-1 rounded-lg border border-border/80 bg-card/90 p-1 shadow-sm backdrop-blur-sm">
+          <SharedTooltipTrigger
+            render={
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                data-workflow-split-action={WORKFLOW_SPLIT_ALL_KEY}
+                disabled={
+                  workflowChecking ? workflowCheckThreadId === undefined : !splitCheckEnabled
+                }
+                onClick={() => {
+                  if (workflowChecking && workflowCheckThreadId !== undefined) {
+                    onOpenSplitCheck(workflowCheckThreadId);
+                    return;
+                  }
+                  onRequestSplitCheck({ scope: "workflow" });
+                }}
+              >
+                {workflowChecking ? <Spinner size="xs" /> : <SplitIcon className="size-3.5" />}
+                <span>{workflowChecking ? gt`Checking…` : gt`Check split`}</span>
+              </Button>
+            }
+            label={topSplitTooltip}
+          />
+          {workflowHasResult ? (
+            <SharedTooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="ghost"
+                  data-workflow-split-view={WORKFLOW_SPLIT_ALL_KEY}
+                  onClick={() => onOpenSplitCheck(workflowCheckThreadId)}
+                >
+                  {workflowStatus === "error" ? (
+                    <AlertCircleIcon className="size-3 text-destructive" />
+                  ) : (
+                    <CheckIcon className="size-3 text-success" />
+                  )}
+                  <span>{gt`Result`}</span>
+                  <ArrowUpRightIcon className="size-3 text-muted-foreground" />
+                </Button>
+              }
+              label={topResultTooltip}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="scrollbar-gutter-both flex min-h-0 flex-1 overflow-auto">
         <div className="m-auto p-8">
           <div
@@ -508,6 +776,11 @@ export function ThreadWorkflowCanvas({
                 onRemoveNode(nodeId);
               }}
               onOpenThread={onOpenThread}
+              splitCheckEnabled={splitCheckEnabled}
+              splitCheckModelLabel={splitCheckModelLabel}
+              splitChecksByKey={splitChecksByKey}
+              onRequestSplitCheck={onRequestSplitCheck}
+              onOpenSplitCheck={onOpenSplitCheck}
             />
           </div>
         </div>
@@ -612,9 +885,33 @@ export function ThreadWorkflowPanel({ threadRef }: { readonly threadRef: ScopedT
   const descendantShells = useDescendantSubagentShells(threadRef);
   const hiddenKeys = useHiddenThreadKeys();
   const reopenedRemoteTasks = useReopenedRemoteTasks(threadRef);
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const connected = useEnvironmentConnected(environmentId);
+  const providers =
+    useEnvironmentProvidersIgnoringCheckedAt().get(environmentId) ?? EMPTY_PROVIDERS;
   const workflowState = useThreadWorkflowStore((state) =>
     selectThreadWorkflowState(state.byThreadKey, threadRef),
   );
+  const splitCheckThreads = useThreadWorkflowStore((state) =>
+    selectThreadWorkflowSplitChecks(state.splitChecksByThreadKey, threadRef),
+  );
+  const [launchingKeys, setLaunchingKeys] = useState<ReadonlySet<string>>(() => new Set());
+
+  const forkSourceThreadId = resolveWorkflowSplitForkSourceThreadId({
+    currentThreadId: threadId,
+    currentShell: currentShell?.source ?? null,
+    readShell: (id) => readThreadShell(scopeThreadRef(environmentId, id))?.source ?? null,
+  });
+  const relationshipShells = useThreadRelationshipShells(
+    forkSourceThreadId === null ? threadRef : scopeThreadRef(environmentId, forkSourceThreadId),
+  );
+  const relationshipShellsById = new Map(relationshipShells.map((shell) => [shell.id, shell]));
+
+  const forkSideChat = useAtomCommand(threadEnvironment.forkSideChat, { reportFailure: false });
+  const deleteThread = useAtomCommand(threadEnvironment.delete, { reportFailure: false });
+  const startThreadTurn = useOrchestrationCommand(threadEnvironment.startTurn, {
+    reportFailure: false,
+  });
 
   const overview = deriveThreadSubagentsOverview({
     currentThreadId: threadId,
@@ -636,6 +933,24 @@ export function ThreadWorkflowPanel({ threadRef }: { readonly threadRef: ScopedT
     resolveSubagentTitle: (row) => resolveWorkflowSubagentTitle(row, subagentFallback),
   });
 
+  const splitModelSelection = resolveWorkflowSplitModelSelection({
+    providers,
+    fallbackSelection: currentShell?.modelSelection ?? null,
+  });
+  const splitCheckModelLabel = formatWorkflowSplitModelLabel(splitModelSelection, providers);
+  const splitCheckEnabled = canOperate && connected && forkSourceThreadId !== null;
+
+  const splitChecksByKey: Record<string, WorkflowSplitCheckView> = {};
+  const allCheckKeys = new Set([...Object.keys(splitCheckThreads), ...launchingKeys]);
+  for (const key of allCheckKeys) {
+    const checkThreadId = splitCheckThreads[key];
+    splitChecksByKey[key] = deriveWorkflowSplitCheckView({
+      isLaunching: launchingKeys.has(key),
+      threadId: checkThreadId,
+      shell: checkThreadId === undefined ? undefined : relationshipShellsById.get(checkThreadId),
+    });
+  }
+
   const handleOpenThread = (targetThreadId: ThreadId) => {
     const target = openSideThread({
       threadRef: scopeThreadRef(environmentId, targetThreadId),
@@ -648,6 +963,140 @@ export function ThreadWorkflowPanel({ threadRef }: { readonly threadRef: ScopedT
         }),
     });
     if (target === "panel") focusOpenedPanelThread(threadRef, targetThreadId);
+  };
+
+  const handleRequestSplitCheck = async (target: WorkflowSplitCheckTarget) => {
+    const checkKey = target.scope === "workflow" ? WORKFLOW_SPLIT_ALL_KEY : target.node.id;
+    if (!splitCheckEnabled || forkSourceThreadId === null || launchingKeys.has(checkKey)) return;
+
+    const existing = splitChecksByKey[checkKey];
+    if (
+      existing !== undefined &&
+      (existing.status === "running" || existing.status === "launching") &&
+      existing.threadId !== undefined
+    ) {
+      handleOpenThread(existing.threadId);
+      return;
+    }
+
+    setLaunchingKeys((current) => {
+      const next = new Set(current);
+      next.add(checkKey);
+      return next;
+    });
+
+    const clearLaunching = () => {
+      setLaunchingKeys((current) => {
+        if (!current.has(checkKey)) return current;
+        const next = new Set(current);
+        next.delete(checkKey);
+        return next;
+      });
+    };
+
+    const targetThreadId = newThreadId();
+    const title = buildWorkflowSplitCheckTitle(target, tree.title);
+    const fork = await forkSideChat({
+      environmentId,
+      input: {
+        commandId: CommandId.make(randomUUID()),
+        sourceThreadId: forkSourceThreadId,
+        targetThreadId,
+        title,
+      },
+    });
+    if (fork._tag === "Failure") {
+      clearLaunching();
+      if (!isAtomCommandInterrupted(fork)) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: m(msg("Could not start task split check")),
+            description:
+              thrownErrorMessage(squashAtomCommandFailure(fork), m) ?? m(msg("An error occurred.")),
+          }),
+        );
+      }
+      return;
+    }
+
+    const targetRef = scopeThreadRef(environmentId, targetThreadId);
+    if (!(await waitForThreadShell(targetRef))) {
+      clearLaunching();
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: m(msg("Could not start task split check")),
+          description: m(msg("The analyzer thread was created, but it did not reach this client.")),
+        }),
+      );
+      return;
+    }
+
+    const sideChat = readThreadShell(targetRef);
+    if (sideChat === null || sideChat.archivedAt !== null) {
+      clearLaunching();
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: m(msg("Could not start task split check")),
+          description: m(msg("The analyzer thread is no longer available.")),
+        }),
+      );
+      return;
+    }
+
+    const prompt = buildWorkflowSplitCheckPrompt({
+      target,
+      rootThreadId: threadId,
+      rootTitle: tree.title,
+      rootStatus: tree.status,
+      tree,
+    });
+
+    const turn = await startThreadTurn({
+      environmentId,
+      input: {
+        commandId: CommandId.make(randomUUID()),
+        threadId: targetThreadId,
+        message: {
+          messageId: newMessageId(),
+          role: "user",
+          text: prompt,
+          attachments: [],
+        },
+        ...(splitModelSelection === undefined ? {} : { modelSelection: splitModelSelection }),
+        titleSeed: title,
+        runtimeMode: sideChat.runtimeMode,
+        interactionMode: "default",
+        createdAt: new Date().toISOString(),
+        resendAfterSocketLoss: false,
+      },
+    });
+
+    if (turn._tag === "Failure") {
+      clearLaunching();
+      if (!isAtomCommandOutcomeUnknown(turn)) {
+        void deleteThread({
+          environmentId,
+          input: { threadId: targetThreadId, onlyIfUnused: true },
+        });
+      }
+      if (!isAtomCommandInterrupted(turn)) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: m(msg("Could not start task split check")),
+            description:
+              thrownErrorMessage(squashAtomCommandFailure(turn), m) ?? m(msg("An error occurred.")),
+          }),
+        );
+      }
+      return;
+    }
+
+    useThreadWorkflowStore.getState().setSplitCheckThread(threadRef, checkKey, targetThreadId);
+    clearLaunching();
   };
 
   return (
@@ -666,6 +1115,13 @@ export function ThreadWorkflowPanel({ threadRef }: { readonly threadRef: ScopedT
       onRemoveNode={(nodeId) => useThreadWorkflowStore.getState().removeNode(threadRef, nodeId)}
       onResetCustomNodes={() => useThreadWorkflowStore.getState().resetThread(threadRef)}
       onOpenThread={handleOpenThread}
+      splitCheckEnabled={splitCheckEnabled}
+      splitCheckModelLabel={splitCheckModelLabel}
+      splitChecksByKey={splitChecksByKey}
+      onRequestSplitCheck={(target) => {
+        void handleRequestSplitCheck(target);
+      }}
+      onOpenSplitCheck={handleOpenThread}
     />
   );
 }
