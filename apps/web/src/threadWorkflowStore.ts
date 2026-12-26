@@ -1,4 +1,5 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
@@ -25,6 +26,8 @@ export interface ThreadWorkflowState {
 const EMPTY_WORKFLOW_STATE: ThreadWorkflowState = {
   nodes: [],
 };
+
+const EMPTY_SPLIT_CHECKS: Readonly<Record<string, ThreadId>> = {};
 
 const WORKFLOW_STORAGE_KEY = "t3code:thread-workflow:v1";
 
@@ -72,6 +75,7 @@ function collectSubtreeIds(
 
 interface ThreadWorkflowStoreState {
   byThreadKey: Record<string, ThreadWorkflowState>;
+  splitChecksByThreadKey: Record<string, Record<string, ThreadId>>;
   addNode: (
     ref: ScopedThreadRef,
     input: {
@@ -84,6 +88,7 @@ interface ThreadWorkflowStoreState {
   setNodeStatus: (ref: ScopedThreadRef, nodeId: string, status: WorkflowNodeStatus) => void;
   cycleNodeStatus: (ref: ScopedThreadRef, nodeId: string) => void;
   removeNode: (ref: ScopedThreadRef, nodeId: string) => void;
+  setSplitCheckThread: (ref: ScopedThreadRef, checkKey: string, threadId: ThreadId) => void;
   resetThread: (ref: ScopedThreadRef) => void;
   removeThread: (ref: ScopedThreadRef) => void;
 }
@@ -92,6 +97,7 @@ export const useThreadWorkflowStore = create<ThreadWorkflowStoreState>()(
   persist(
     (set) => ({
       byThreadKey: {},
+      splitChecksByThreadKey: {},
       addNode: (ref, input) => {
         const trimmed = input.title.trim();
         if (trimmed.length === 0) return null;
@@ -183,6 +189,19 @@ export const useThreadWorkflowStore = create<ThreadWorkflowStoreState>()(
           return { byThreadKey: { ...state.byThreadKey, [key]: { nodes: remaining } } };
         });
       },
+      setSplitCheckThread: (ref, checkKey, threadId) => {
+        const key = scopedThreadKey(ref);
+        set((state) => {
+          const current = state.splitChecksByThreadKey[key];
+          if (current?.[checkKey] === threadId) return state;
+          return {
+            splitChecksByThreadKey: {
+              ...state.splitChecksByThreadKey,
+              [key]: { ...current, [checkKey]: threadId },
+            },
+          };
+        });
+      },
       resetThread: (ref) => {
         const key = scopedThreadKey(ref);
         set((state) => {
@@ -194,9 +213,15 @@ export const useThreadWorkflowStore = create<ThreadWorkflowStoreState>()(
       removeThread: (ref) => {
         const key = scopedThreadKey(ref);
         set((state) => {
-          if (!(key in state.byThreadKey)) return state;
-          const { [key]: _removed, ...rest } = state.byThreadKey;
-          return { byThreadKey: rest };
+          const hasNodes = key in state.byThreadKey;
+          const hasChecks = key in state.splitChecksByThreadKey;
+          if (!hasNodes && !hasChecks) return state;
+          const { [key]: _removedNodes, ...restNodes } = state.byThreadKey;
+          const { [key]: _removedChecks, ...restChecks } = state.splitChecksByThreadKey;
+          return {
+            ...(hasNodes ? { byThreadKey: restNodes } : {}),
+            ...(hasChecks ? { splitChecksByThreadKey: restChecks } : {}),
+          };
         });
       },
     }),
@@ -235,4 +260,12 @@ export function selectThreadWorkflowState(
 ): ThreadWorkflowState {
   if (!ref) return EMPTY_WORKFLOW_STATE;
   return byThreadKey[scopedThreadKey(ref)] ?? EMPTY_WORKFLOW_STATE;
+}
+
+export function selectThreadWorkflowSplitChecks(
+  splitChecksByThreadKey: Record<string, Record<string, ThreadId>>,
+  ref: ScopedThreadRef | null | undefined,
+): Readonly<Record<string, ThreadId>> {
+  if (!ref) return EMPTY_SPLIT_CHECKS;
+  return splitChecksByThreadKey[scopedThreadKey(ref)] ?? EMPTY_SPLIT_CHECKS;
 }

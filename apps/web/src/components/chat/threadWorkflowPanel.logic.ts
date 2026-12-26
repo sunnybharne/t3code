@@ -41,6 +41,9 @@ export interface WorkflowDiagramNode {
   readonly colorIndex: number;
   readonly badge?: string | undefined;
   readonly targetThreadId?: ThreadId | undefined;
+  readonly parentThreadId?: ThreadId | undefined;
+  readonly origin?: "app_owned" | "provider_native" | undefined;
+  readonly promptPreview?: string | undefined;
   readonly children: ReadonlyArray<WorkflowDiagramNode>;
 }
 
@@ -75,6 +78,9 @@ function buildSubagentChildren(
     readonly status: WorkflowDiagramNodeStatus;
     readonly colorIndex: number;
     readonly targetThreadId: ThreadId | undefined;
+    readonly parentThreadId: ThreadId;
+    readonly origin: "app_owned" | "provider_native" | undefined;
+    readonly promptPreview: string | undefined;
     readonly children: MutableSubagentNode[];
   }
 
@@ -83,12 +89,18 @@ function buildSubagentChildren(
 
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index]!;
+    const rawOrigin = row.subagent?.origin ?? row.rawSubagent?.origin;
+    const rawPrompt = row.subagent?.prompt ?? row.rawSubagent?.prompt;
+    const promptPreview = nonEmptyTitle(rawPrompt) ?? undefined;
     const node: MutableSubagentNode = {
       id: `subagent:${row.key}`,
       title: resolveSubagentTitle(row),
       status: mapSubagentStatus(row.status, row.active || row.subtreeActive),
       colorIndex: (index + 1) % 6,
       targetThreadId: row.childThreadId ?? undefined,
+      parentThreadId: row.parentThreadId,
+      origin: rawOrigin === "app_owned" || rawOrigin === "provider_native" ? rawOrigin : undefined,
+      promptPreview,
       children: [],
     };
     if (row.childThreadId !== null) byThreadId.set(row.childThreadId, node);
@@ -104,6 +116,9 @@ function buildSubagentChildren(
     status: node.status,
     colorIndex: node.colorIndex,
     ...(node.targetThreadId === undefined ? {} : { targetThreadId: node.targetThreadId }),
+    parentThreadId: node.parentThreadId,
+    ...(node.origin === undefined ? {} : { origin: node.origin }),
+    ...(node.promptPreview === undefined ? {} : { promptPreview: node.promptPreview }),
     children: node.children.map(freeze),
   });
 

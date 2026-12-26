@@ -1,11 +1,13 @@
 import "~/index.css";
 
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { ThreadWorkflowCanvas } from "./ThreadWorkflowPanel";
-import { buildThreadWorkflowTree } from "./threadWorkflowPanel.logic";
+import { buildThreadWorkflowTree, type WorkflowDiagramNode } from "./threadWorkflowPanel.logic";
+import type { WorkflowSplitCheckTarget } from "./threadWorkflowSplit.logic";
 
 const noop = () => {};
 
@@ -133,5 +135,104 @@ describe("ThreadWorkflowCanvas", () => {
     expect(getComputedStyle(firstEl!).borderTopColor).toBe("rgb(45, 212, 191)");
     expect(getComputedStyle(secondEl!).borderTopColor).toBe("rgb(251, 191, 36)");
     expect(getComputedStyle(thirdEl!).borderTopColor).toBe("rgb(192, 132, 252)");
+  });
+
+  it("triggers workflow-level and per-subagent AI split checks without opening the subagent card", async () => {
+    using _theme = withSunnyDarkTheme();
+    await page.viewport(960, 560);
+
+    const subThreadId = ThreadId.make("child-zagros");
+    const checkThreadId = ThreadId.make("split-check-1");
+    const subNode: WorkflowDiagramNode = {
+      id: "subagent:thread:child-zagros",
+      kind: "subagent",
+      title: "Build Zagros terrain, chars & FX",
+      status: "running",
+      colorIndex: 1,
+      targetThreadId: subThreadId,
+      children: [],
+    };
+    const subNode2: WorkflowDiagramNode = {
+      id: "subagent:thread:child-aircraft",
+      kind: "subagent",
+      title: "Build aircraft & ordnance assets",
+      status: "running",
+      colorIndex: 2,
+      targetThreadId: ThreadId.make("child-aircraft"),
+      children: [],
+    };
+    const subNode3: WorkflowDiagramNode = {
+      id: "subagent:thread:child-director",
+      kind: "subagent",
+      title: "Build 4-shot sequence director",
+      status: "running",
+      colorIndex: 3,
+      targetThreadId: ThreadId.make("child-director"),
+      children: [],
+    };
+    const tree: WorkflowDiagramNode = {
+      id: "root",
+      kind: "root",
+      title: "OpenBlender",
+      status: "running",
+      colorIndex: 0,
+      children: [subNode2, subNode, subNode3],
+    };
+
+    const requested: WorkflowSplitCheckTarget[] = [];
+    const openedThreads: ThreadId[] = [];
+    const openedChecks: ThreadId[] = [];
+
+    await using _screen = await render(
+      <div className="h-[560px] w-[960px] bg-background text-foreground">
+        <ThreadWorkflowCanvas
+          tree={tree}
+          hasCustomNodes={false}
+          onAddNode={noop}
+          onRenameNode={noop}
+          onCycleNodeStatus={noop}
+          onRemoveNode={noop}
+          onResetCustomNodes={noop}
+          onOpenThread={(id) => openedThreads.push(id)}
+          splitCheckEnabled
+          splitCheckModelLabel="Gemini Helium · Medium"
+          splitChecksByKey={{
+            workflow: {
+              status: "completed",
+              threadId: checkThreadId,
+              summary: "Verdict: Split triggered",
+            },
+            [subNode2.id]: {
+              status: "running",
+              threadId: ThreadId.make("split-check-2"),
+            },
+          }}
+          onRequestSplitCheck={(target) => requested.push(target)}
+          onOpenSplitCheck={(id) => openedChecks.push(id)}
+        />
+      </div>,
+    );
+
+    const topButton = document.querySelector<HTMLButtonElement>(
+      '[data-workflow-split-action="workflow"]',
+    );
+    expect(topButton).not.toBeNull();
+    topButton!.click();
+    expect(requested).toEqual([{ scope: "workflow" }]);
+
+    const topResultButton = document.querySelector<HTMLButtonElement>(
+      '[data-workflow-split-view="workflow"]',
+    );
+    expect(topResultButton).not.toBeNull();
+    topResultButton!.click();
+    expect(openedChecks).toEqual([checkThreadId]);
+
+    const subSplitButton = document.querySelector<HTMLButtonElement>(
+      `[data-workflow-split-action="${subNode.id}"]`,
+    );
+    expect(subSplitButton).not.toBeNull();
+    subSplitButton!.click();
+    expect(requested).toEqual([{ scope: "workflow" }, { scope: "node", node: subNode }]);
+    expect(openedThreads).toEqual([]);
   });
 });
