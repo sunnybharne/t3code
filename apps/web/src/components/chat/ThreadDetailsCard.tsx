@@ -88,8 +88,11 @@ export function ThreadDetailsCard({
   });
   const contentHeights =
     measurements.key === measurementKey ? measurements.heights : { full: 0, compact: 0 };
+  const [belowCardElement, setBelowCardElement] = useState<HTMLDivElement | null>(null);
+  const [belowCardHeight, setBelowCardHeight] = useState(0);
   const height = placement?.height ?? Math.max(0, (canvas?.container.height ?? 0) - 52);
-  const density = resolveThreadDetailsCardDensity(height, contentHeights);
+  const availableCardHeight = Math.max(0, height - belowCardHeight);
+  const density = resolveThreadDetailsCardDensity(availableCardHeight, contentHeights);
   const measureDetailsCard = canvas?.measureDetailsCard;
   const cardWidth = preferredPlacement?.width;
   // The mode derives from canvas measurements, the preview frame and the
@@ -105,8 +108,24 @@ export function ThreadDetailsCard({
     panels.setThreadPanelOpen(threadRef, "inline", true);
   }, [mode, popoverOpen, threadRef]);
   const [contentElement, setContentElement] = useState<HTMLDivElement | null>(null);
-  const [belowCardElement, setBelowCardElement] = useState<HTMLDivElement | null>(null);
   const { environmentId, threadId } = threadRef;
+  // Measures the below-card height (even at essential density) so density reserves space for it.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the below-card DOM height via ResizeObserver so card density reserves space for it
+  useLayoutEffect(() => {
+    if (!belowCardElement) {
+      setBelowCardHeight(0);
+      return;
+    }
+    const measureBelow = () => {
+      const next =
+        belowCardElement.offsetHeight > 0
+          ? belowCardElement.offsetHeight + THREAD_DETAILS_CARD_GAP
+          : 0;
+      setBelowCardHeight((current) => (current === next ? current : next));
+    };
+    measureBelow();
+    return observeResize(belowCardElement, measureBelow);
+  }, [belowCardElement]);
   // Re-measures when the density or measurement key changes, so each density's
   // height is measured once it renders.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the card's DOM height via ResizeObserver and reports it to the canvas
@@ -136,7 +155,10 @@ export function ThreadDetailsCard({
       // Only the laid-out DOM knows the full card height, and the canvas keeps preview
       // frames clear of it, so it is reported from this measure effect.
       if (density === "full" && cardWidth !== undefined) {
-        const belowHeight = belowCardElement ? belowCardElement.offsetHeight + 12 : 0;
+        const belowHeight =
+          belowCardElement && belowCardElement.offsetHeight > 0
+            ? belowCardElement.offsetHeight + THREAD_DETAILS_CARD_GAP
+            : 0;
         measureDetailsCard?.({
           threadRef: { environmentId, threadId },
           width: cardWidth,
@@ -163,11 +185,7 @@ export function ThreadDetailsCard({
   ]);
   const card = (
     <div
-      className={cn(
-        "dropdown-glass isolate contain-paint grid min-h-0 flex-initial grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl",
-        mode === "popover" &&
-          "max-h-[min(calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))]",
-      )}
+      className="dropdown-glass isolate contain-paint grid min-h-0 flex-initial grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl"
       onContextMenu={onContextMenu}
       data-thread-details-card
     >
@@ -256,10 +274,14 @@ export function ThreadDetailsCard({
           <div
             data-density={density}
             data-thread-details-panel="popover"
-            className="flex flex-col gap-3"
+            className="flex max-h-[min(calc(100dvh-6.5rem),calc(var(--available-height,100dvh)-1rem))] flex-col gap-3"
           >
             {card}
-            {belowCard}
+            {belowCard ? (
+              <div ref={setBelowCardElement} className="shrink-0">
+                {belowCard}
+              </div>
+            ) : null}
           </div>
         ) : null}
       </PopoverPopup>

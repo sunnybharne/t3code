@@ -18,9 +18,17 @@ import { proxyRequest } from "./FrontendServer.ts";
 export const DESKTOP_HOST = "app";
 const DESKTOP_PRODUCTION_SCHEME = "t3code";
 const DESKTOP_DEVELOPMENT_SCHEME = "t3code-dev";
+const SUNNYCODE_PRODUCTION_SCHEME = "sunnycode";
+const SUNNYCODE_DEVELOPMENT_SCHEME = "sunnycode-dev";
 
 export function getDesktopScheme(isDevelopment: boolean): string {
   return isDevelopment ? DESKTOP_DEVELOPMENT_SCHEME : DESKTOP_PRODUCTION_SCHEME;
+}
+
+export function getAcceptedDesktopSchemes(isDevelopment: boolean): readonly string[] {
+  return isDevelopment
+    ? [DESKTOP_DEVELOPMENT_SCHEME, SUNNYCODE_DEVELOPMENT_SCHEME]
+    : [DESKTOP_PRODUCTION_SCHEME, SUNNYCODE_PRODUCTION_SCHEME];
 }
 
 export function getDesktopOrigin(isDevelopment: boolean): string {
@@ -128,6 +136,27 @@ function registerDesktopSchemePrivilegesSync(): void {
     },
     {
       scheme: DESKTOP_DEVELOPMENT_SCHEME,
+      privileges: {
+        standard: true,
+        secure: true,
+        supportFetchAPI: true,
+        corsEnabled: true,
+        stream: true,
+      },
+    },
+    {
+      scheme: SUNNYCODE_PRODUCTION_SCHEME,
+      privileges: {
+        standard: true,
+        secure: true,
+        supportFetchAPI: true,
+        corsEnabled: true,
+        stream: true,
+        codeCache: true,
+      },
+    },
+    {
+      scheme: SUNNYCODE_DEVELOPMENT_SCHEME,
       privileges: {
         standard: true,
         secure: true,
