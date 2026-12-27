@@ -94,7 +94,7 @@ it.describe("AntigravityVoiceHub", () => {
     );
   });
 
-  it("orders controller workspace candidates with explicit cwd and scode-communicator first", () => {
+  it("orders controller workspace candidates with explicit cwd and internal voice-commander first", () => {
     assert.deepStrictEqual(
       AntigravityVoiceHub.resolveControllerWorkspaceCandidates(
         "darwin",
@@ -102,13 +102,7 @@ it.describe("AntigravityVoiceHub", () => {
         { ANTIGRAVITY_VOICE_HUB_CWD: "/custom/voice" },
         "/explicit/cwd",
       ),
-      [
-        "/explicit/cwd",
-        "/custom/voice",
-        "/Users/sunny/code/scode-communicator",
-        "/Users/sunny/scode-communicator",
-        "/Users/sunny",
-      ],
+      ["/explicit/cwd", "/custom/voice", "/Users/sunny/.sunnycode/voice-commander", "/Users/sunny"],
     );
   });
 
@@ -123,7 +117,7 @@ it.describe("AntigravityVoiceHub", () => {
       const mock = makeMockSpawner({
         banner: "Open in your browser: http://localhost:4455/#t=token123\n",
         onSpawn: (cmd) => {
-          spawnedArgs.push([...cmd.args]);
+          spawnedArgs.push(cmd.args.map((arg) => (typeof arg === "string" ? arg : String(arg))));
         },
       });
 
