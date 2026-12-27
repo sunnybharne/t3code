@@ -140,6 +140,13 @@ export const HostResourcesSnapshot = Schema.Struct({
   cpuCount: NonNegativeInt,
   availableMemoryBytes: NonNegativeInt,
   totalMemoryBytes: NonNegativeInt,
+  /** GPU device utilization (0..1); absent from older servers or when no GPU telemetry is available. */
+  gpuUtilization: Schema.optionalKey(
+    Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  ),
+  gpuName: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
+  gpuMemoryUsedBytes: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+  gpuMemoryTotalBytes: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
   /** Absent from older servers. */
   diskFreeBytes: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
   diskTotalBytes: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),

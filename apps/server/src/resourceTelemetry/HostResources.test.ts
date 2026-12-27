@@ -134,12 +134,16 @@ const unlimitedCgroup = {
 const linuxHost = (
   files: Record<string, ReadonlyArray<string>>,
   probes: ReturnType<typeof makeHostProbes> = makeHostProbes(),
+  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"] = ChildProcessSpawner.make(() =>
+    Effect.die("HostResources spawned on linux"),
+  ),
 ) => {
   const reads = new Map<string, number>();
   return HostResources.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
         FileSystem.layerNoop({
+          exists: (path) => Effect.succeed(Object.hasOwn(files, path)),
           readFileString: (path) => {
             const values = files[path];
             if (!values) {
@@ -161,10 +165,7 @@ const linuxHost = (
         probes.layer,
         NativeTelemetryClient.layerTest(),
         layerConfig,
-        Layer.succeed(
-          ChildProcessSpawner.ChildProcessSpawner,
-          ChildProcessSpawner.make(() => Effect.die("HostResources spawned on linux")),
-        ),
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
       ),
     ),
   );
@@ -177,7 +178,156 @@ const read = Effect.gen(function* () {
   return yield* Fiber.join(fiber);
 });
 
+const appleGpu = `+-o AGXAcceleratorG14X  <class AGXAcceleratorG14X, id 0x1000003e4, registered, matched, active>
+    {
+      "PerformanceStatistics" = {"In use system memory (driver)"=0,"Alloc system memory"=3268149248,"Tiler Utilization %"=63,"Renderer Utilization %"=63,"Device Utilization %"=63,"In use system memory"=2183593984}
+      "model" = "Apple M2 Pro"
+    }`;
+
+describe("GPU telemetry", () => {
+  it("reads Apple device utilization and used memory without treating allocations as capacity", () => {
+    expect(HostResources.parseDarwinGpuStats(appleGpu)).toEqual({
+      gpuUtilization: 0.63,
+      gpuName: "Apple M2 Pro",
+      gpuMemoryUsedBytes: 2183593984,
+    });
+  });
+
+  it("falls back to renderer utilization and ignores unsafe memory counters", () => {
+    expect(
+      HostResources.parseDarwinGpuStats(
+        '"PerformanceStatistics" = {"Renderer Utilization %"=109,"In use system memory"=9007199254740992}',
+      ),
+    ).toMatchObject({ gpuUtilization: 1, gpuMemoryUsedBytes: null });
+    expect(HostResources.parseDarwinGpuStats('"model" = "Apple M2 Pro"')).toEqual({});
+  });
+
+  it("prefers the busiest device reading and keeps its model and memory together", () => {
+    const output = `+-o First
+      "model" = "First"
+      "PerformanceStatistics" = {"Renderer Utilization %"=99}
+      +-o Second
+      "model" = "Second"
+      "PerformanceStatistics" = {"Device Utilization %"=12}
+${appleGpu}`;
+    expect(HostResources.parseDarwinGpuStats(output)).toEqual(
+      HostResources.parseDarwinGpuStats(appleGpu),
+    );
+  });
+
+  it("converts NVIDIA memory from MiB to bytes", () => {
+    expect(
+      HostResources.parseNvidiaSmiGpuStats("42, NVIDIA GeForce RTX 5060, 512.5, 8192\r\n"),
+    ).toEqual({
+      gpuUtilization: 0.42,
+      gpuName: "NVIDIA GeForce RTX 5060",
+      gpuMemoryUsedBytes: 512.5 * MiB,
+      gpuMemoryTotalBytes: 8 * GiB,
+    });
+  });
+
+  it("selects the busiest NVIDIA GPU and preserves unavailable values", () => {
+    expect(
+      HostResources.parseNvidiaSmiGpuStats(
+        "[N/A], A, 128, 4096\n85, B, [N/A], 8192\n12, C, 1024, 4096",
+      ),
+    ).toEqual({
+      gpuUtilization: 0.85,
+      gpuName: "B",
+      gpuMemoryUsedBytes: null,
+      gpuMemoryTotalBytes: 8 * GiB,
+    });
+    expect(HostResources.parseNvidiaSmiGpuStats("[N/A], A, 0, [N/A]")).toEqual({
+      gpuUtilization: null,
+      gpuName: "A",
+      gpuMemoryUsedBytes: 0,
+      gpuMemoryTotalBytes: null,
+    });
+  });
+
+  it("accepts only whole percentages in the sysfs range", () => {
+    expect(HostResources.parseLinuxSysfsGpuUtilization(" 37\n")).toBe(0.37);
+    expect(HostResources.parseLinuxSysfsGpuUtilization("0")).toBe(0);
+    expect(HostResources.parseLinuxSysfsGpuUtilization("100")).toBe(1);
+    for (const invalid of ["", "101", "-1", "3.5", "10%"]) {
+      expect(HostResources.parseLinuxSysfsGpuUtilization(invalid)).toBeNull();
+    }
+  });
+});
+
 describe("HostResources.layer", () => {
+  it.effect("reports the busiest Linux sysfs card without spawning a process", () =>
+    Effect.gen(function* () {
+      expect((yield* read).gpuUtilization).toBe(0.76);
+    }).pipe(
+      Effect.provide(
+        linuxHost({
+          "/sys/class/drm/card0/device/gpu_busy_percent": ["0\n"],
+          "/sys/class/drm/card1/device/gpu_busy_percent": ["76\n"],
+        }),
+      ),
+    ),
+  );
+
+  it.effect("falls back to the installed NVIDIA tool when Linux sysfs readings are unusable", () =>
+    Effect.gen(function* () {
+      expect(yield* read).toMatchObject({
+        gpuUtilization: 0.39,
+        gpuName: "NVIDIA GeForce RTX 5060",
+        gpuMemoryUsedBytes: 512 * MiB,
+        gpuMemoryTotalBytes: 8 * GiB,
+      });
+    }).pipe(
+      Effect.provide(
+        linuxHost(
+          {
+            "/sys/class/drm/card0/device/gpu_busy_percent": ["invalid"],
+            "/usr/bin/nvidia-smi": [],
+          },
+          makeHostProbes(),
+          {
+            ...ChildProcessSpawner.make(() => Effect.die("unexpected spawn")),
+            string: (command) => {
+              expect(command).toMatchObject({
+                command: "/usr/bin/nvidia-smi",
+                args: [
+                  "--query-gpu=utilization.gpu,name,memory.used,memory.total",
+                  "--format=csv,noheader,nounits",
+                ],
+              });
+              return Effect.succeed("39, NVIDIA GeForce RTX 5060, 512, 8192");
+            },
+          },
+        ),
+      ),
+    ),
+  );
+
+  it.effect("includes ioreg GPU statistics in the macOS snapshot", () =>
+    Effect.gen(function* () {
+      expect(yield* read).toMatchObject({
+        gpuUtilization: 0.63,
+        gpuName: "Apple M2 Pro",
+        gpuMemoryUsedBytes: 2183593984,
+      });
+    }).pipe(
+      Effect.provide(
+        layerDarwin(
+          {},
+          {
+            ...ChildProcessSpawner.make(() => Effect.die("unexpected spawn")),
+            string: (command) =>
+              Effect.succeed(
+                command._tag === "StandardCommand" && command.command === "/usr/sbin/ioreg"
+                  ? appleGpu
+                  : "",
+              ),
+          },
+        ),
+      ),
+    ),
+  );
+
   it.effect("reports the CPU quota and usage of the server's cgroup", () =>
     Effect.gen(function* () {
       const snapshot = yield* read;
@@ -465,8 +615,9 @@ describe("HostResources.layer", () => {
           ),
         );
         yield* read.pipe(Effect.provide(winLayer));
-        expect(commands).toEqual([
+        expect(commands.toSorted()).toEqual([
           String.raw`D:\WinSys\System32\WindowsPowerShell\v1.0\powershell.exe`,
+          "nvidia-smi",
         ]);
       }),
   );
@@ -542,7 +693,7 @@ module.exports = {
         ),
       );
       const snapshot = yield* read.pipe(Effect.provide(winLayer));
-      expect(commands).toEqual([]);
+      expect(commands).toEqual(["nvidia-smi"]);
       expect(snapshot.disks).toEqual([
         {
           mount: "C:\\",
@@ -1218,7 +1369,13 @@ const answersOnce = (level: number) => {
   });
 };
 
-const layerDarwin = (monitor: Partial<NativeTelemetryClient.NativeTelemetryClient["Service"]>) =>
+const layerDarwin = (
+  monitor: Partial<NativeTelemetryClient.NativeTelemetryClient["Service"]>,
+  // Under pressure a new process may never start, so sampling must not spawn one.
+  spawner: ChildProcessSpawner.ChildProcessSpawner["Service"] = ChildProcessSpawner.make(() =>
+    Effect.die("sampling spawned a process"),
+  ),
+) =>
   HostResources.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -1227,11 +1384,7 @@ const layerDarwin = (monitor: Partial<NativeTelemetryClient.NativeTelemetryClien
         makeHostProbes().layer,
         FileSystem.layerNoop({}),
         layerConfig,
-        // Under pressure a new process may never start, so sampling must not spawn one.
-        Layer.succeed(
-          ChildProcessSpawner.ChildProcessSpawner,
-          ChildProcessSpawner.make(() => Effect.die("sampling spawned a process")),
-        ),
+        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
       ),
     ),
   );

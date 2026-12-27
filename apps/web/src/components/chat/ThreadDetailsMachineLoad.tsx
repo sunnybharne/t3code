@@ -175,6 +175,9 @@ export function ThreadDetailsMachineLoad({
   const usedMemory = snapshot.totalMemoryBytes - snapshot.availableMemoryBytes;
   const storage = summarizeHostStorage(snapshot);
   const cpuTone = toneOf(pressure?.cpu);
+  const gpuPercent = snapshot.gpuUtilization == null ? null : percentOf(snapshot.gpuUtilization);
+  const gpuTone: UsageTone =
+    gpuPercent !== null ? (gpuPercent >= 85 ? "error" : gpuPercent >= 65 ? "warning" : null) : null;
   const ioTone = toneOf(pressure?.io);
   const ioDetail = gt`Some tasks are waiting for disk reads or writes.`;
   return (
@@ -209,6 +212,32 @@ export function ThreadDetailsMachineLoad({
             </span>
           }
         />
+        {snapshot.gpuUtilization !== undefined ? (
+          <UsageRow
+            label={gt({ context: "machine load row label" })`GPU`}
+            fill={gpuPercent}
+            tone={gpuTone}
+            muted
+            value={gpuPercent === null ? gt`Unavailable` : `${gpuPercent}%`}
+            tooltip={
+              <>
+                <span className="text-foreground">
+                  {snapshot.gpuName ??
+                    (gpuPercent === null
+                      ? gt`No GPU telemetry available.`
+                      : gt`GPU utilization: ${{ percent: gpuPercent }}%`)}
+                </span>
+                {snapshot.gpuMemoryUsedBytes != null ? (
+                  <span className="text-muted-foreground">
+                    {snapshot.gpuMemoryTotalBytes != null && snapshot.gpuMemoryTotalBytes > 0
+                      ? gt`${{ used: formatBytes(snapshot.gpuMemoryUsedBytes) }} / ${{ total: formatBytes(snapshot.gpuMemoryTotalBytes) }} GPU memory`
+                      : gt`${{ used: formatBytes(snapshot.gpuMemoryUsedBytes) }} GPU memory used`}
+                  </span>
+                ) : null}
+              </>
+            }
+          />
+        ) : null}
         <UsageRow
           label={gt({ context: "machine load row label" })`Memory`}
           fill={

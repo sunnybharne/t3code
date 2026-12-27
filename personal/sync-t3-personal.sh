@@ -58,8 +58,8 @@ if [[ "$OLD_LOCK_HASH" != "$NEW_LOCK_HASH" || ! -d "$REPO_DIR/node_modules" ]]; 
   vp i
 fi
 
-echo "Running targeted notification and weekly limits tests..."
-(cd "$REPO_DIR/apps/web" && vp test run src/components/ThreadNotificationCoordinator.badge.browser.test.ts src/components/chat/ThreadDetailsWeeklyLimitsCard.test.ts --browser.headless)
+echo "Running targeted notification, usage limits, and system load tests..."
+(cd "$REPO_DIR/apps/web" && vp test run src/components/ThreadNotificationCoordinator.badge.browser.test.ts src/components/chat/ThreadDetailsWeeklyLimitsCard.test.ts src/components/chat/ThreadDetailsSystemLoadCard.test.ts --browser.headless)
 
 mkdir -p "$STAGE_DIR"
 BUILD_STAGE_DIR="$(mktemp -d "$STAGE_DIR/.staging.XXXXXX")"
