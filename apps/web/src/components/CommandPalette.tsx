@@ -62,6 +62,7 @@ import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   AppWindowIcon,
   ArrowLeftIcon,
+  AudioLinesIcon,
   BotIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
@@ -89,6 +90,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
+import { toggleVoiceCommanderDock } from "../voiceCommanderStore";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
@@ -2051,6 +2053,26 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:voice-commander",
+    searchTerms: [
+      "voice",
+      "commander",
+      "antigravity",
+      "talk",
+      "speak",
+      "audio",
+      "microphone",
+      "live",
+    ],
+    title: gt`Toggle Voice Commander`,
+    icon: <AudioLinesIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      toggleVoiceCommanderDock();
+    },
+  });
 
   actionItems.push({
     kind: "action",

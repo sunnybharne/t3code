@@ -1770,6 +1770,32 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId }) => environmentId,
       },
     }),
+    /** Current Antigravity Voice Hub status on the host environment. */
+    antigravityVoiceHubStatus: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:server:antigravity-voice-hub-status",
+      idleTtlMs: 30_000,
+      staleTimeMs: 10_000,
+      execute: (input: EnvironmentRpcInput<typeof WS_METHODS.serverGetAntigravityVoiceHubStatus>) =>
+        request(WS_METHODS.serverGetAntigravityVoiceHubStatus, input).pipe(
+          Effect.timeout("5 seconds"),
+        ),
+    }),
+    startAntigravityVoiceHub: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:start-antigravity-voice-hub",
+      tag: WS_METHODS.serverStartAntigravityVoiceHub,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId }) => environmentId,
+      },
+    }),
+    stopAntigravityVoiceHub: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:stop-antigravity-voice-hub",
+      tag: WS_METHODS.serverStopAntigravityVoiceHub,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId }) => environmentId,
+      },
+    }),
     processResourceHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:process-resource-history",
       tag: WS_METHODS.serverGetProcessResourceHistory,
