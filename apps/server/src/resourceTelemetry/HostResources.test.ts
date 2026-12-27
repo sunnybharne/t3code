@@ -80,7 +80,7 @@ function makeHostProbes(options: HostProbeOptions = {}) {
       const exact = disksByPath[path];
       const resolved = exact
         ? { ...exact }
-        : { ...(path.endsWith("/worktrees") && worktreesDisk ? worktreesDisk : disk) };
+        : { ...(/[\\/]worktrees$/.test(path) && worktreesDisk ? worktreesDisk : disk) };
       if (deferredStatfs.has(path)) {
         return new Promise<DiskFixture>((resolve) => {
           deferredStatfs.set(path, () => resolve(resolved));

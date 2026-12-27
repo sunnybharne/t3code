@@ -91,7 +91,8 @@ export function ThreadDetailsCard({
   const [belowCardElement, setBelowCardElement] = useState<HTMLDivElement | null>(null);
   const [belowCardHeight, setBelowCardHeight] = useState(0);
   const height = placement?.height ?? Math.max(0, (canvas?.container.height ?? 0) - 52);
-  const availableCardHeight = Math.max(0, height - belowCardHeight);
+  const effectiveBelowCardHeight = belowCardElement ? belowCardHeight : 0;
+  const availableCardHeight = Math.max(0, height - effectiveBelowCardHeight);
   const density = resolveThreadDetailsCardDensity(availableCardHeight, contentHeights);
   const measureDetailsCard = canvas?.measureDetailsCard;
   const cardWidth = preferredPlacement?.width;
@@ -112,10 +113,7 @@ export function ThreadDetailsCard({
   // Measures the below-card height (even at essential density) so density reserves space for it.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the below-card DOM height via ResizeObserver so card density reserves space for it
   useLayoutEffect(() => {
-    if (!belowCardElement) {
-      setBelowCardHeight(0);
-      return;
-    }
+    if (!belowCardElement) return;
     const measureBelow = () => {
       const next =
         belowCardElement.offsetHeight > 0
