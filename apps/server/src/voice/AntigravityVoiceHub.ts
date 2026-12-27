@@ -36,7 +36,6 @@ const STOPPED_STATE: AntigravityVoiceHubState = {
 };
 
 // Strip CSI/OSC terminal color escapes that `agy --hub` emits around the launch banner.
-// oxlint-disable-next-line no-control-regex -- ESC is part of the ANSI escape sequence grammar.
 const ANSI_ESCAPE_PATTERN = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007]*(?:\u0007|\u001b\\)/g;
 const HUB_URL_PATTERN = /http:\/\/(?:localhost|127\.0\.0\.1):(\d+)\/[^\s"'<>]*/g;
 
@@ -116,8 +115,7 @@ export function resolveControllerWorkspaceCandidates(
   const candidates = [
     preferredCwd?.trim(),
     env.ANTIGRAVITY_VOICE_HUB_CWD?.trim(),
-    `${homeDir}${sep}code${sep}scode-communicator`,
-    `${homeDir}${sep}scode-communicator`,
+    `${homeDir}${sep}.sunnycode${sep}voice-commander`,
     homeDir,
   ].filter((value): value is string => Boolean(value && value.length > 0));
   return [...new Set(candidates)];
@@ -208,7 +206,11 @@ const make = Effect.gen(function* () {
     }
     const resolved = yield* resolveCommandPath(platform === "win32" ? "agy.exe" : "agy", {
       env,
-    }).pipe(Effect.orElseSucceed(() => null));
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.orElseSucceed(() => null),
+    );
     if (resolved) return resolved;
     return null;
   });
@@ -391,8 +393,7 @@ const make = Effect.gen(function* () {
                   const active = yield* Ref.get(sessionRef);
                   if (active?.id === sessionId) {
                     yield* Ref.set(sessionRef, null);
-                    yield* Ref.set(
-                      stateRef,
+                    const nextState: AntigravityVoiceHubState =
                       code === 0
                         ? STOPPED_STATE
                         : {
@@ -402,8 +403,8 @@ const make = Effect.gen(function* () {
                             cwd,
                             pid: null,
                             error: message,
-                          },
-                    );
+                          };
+                    yield* Ref.set(stateRef, nextState);
                   }
                 }),
               );
@@ -486,4 +487,4 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.scoped(AntigravityVoiceHub, make);
+export const layer = Layer.effect(AntigravityVoiceHub, make);
