@@ -1,8 +1,15 @@
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type {
+  ExternalCreditEntry,
+  ExternalCreditsSnapshot,
+} from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import { resolveWeeklyLimitEntries } from "./ThreadDetailsWeeklyLimitsCard.logic";
+import {
+  resolveExternalCreditRows,
+  resolveWeeklyLimitEntries,
+} from "./ThreadDetailsWeeklyLimitsCard.logic";
 
 function makeProvider(
   driver: "antigravity" | "codex" | "claudeAgent",
@@ -215,5 +222,277 @@ describe("resolveWeeklyLimitEntries", () => {
       ["codex", [], "Unavailable"],
       ["claudeAgent", [], "Unavailable"],
     ]);
+  });
+});
+
+function makeExternalSnapshot(entries: readonly ExternalCreditEntry[]): ExternalCreditsSnapshot {
+  return {
+    checkedAt: "2026-12-27T12:00:00.000Z",
+    entries,
+  };
+}
+
+describe("resolveExternalCreditRows", () => {
+  const now = Date.parse("2026-12-27T12:00:00.000Z");
+
+  it("returns empty array when snapshot is null or has no entries", () => {
+    expect(resolveExternalCreditRows({ snapshot: null, now, showUsed: false })).toEqual([]);
+    expect(
+      resolveExternalCreditRows({ snapshot: makeExternalSnapshot([]), now, showUsed: false }),
+    ).toEqual([]);
+  });
+
+  it("orders Colab before Google Flow and computes Google Flow left/used percentages, pace tick, and warning tone", () => {
+    const snapshot = makeExternalSnapshot([
+      {
+        service: "googleFlow",
+        label: "Google Flow",
+        remaining: 4326,
+        total: 25000,
+        unit: "credits",
+        resetsAt: "2027-01-06T16:00:00.000Z",
+        windowDurationMins: 43200,
+        planLabel: "Google AI Ultra",
+        subscriptionRemaining: 4326,
+        topUpRemaining: 0,
+        checkedAt: "2026-12-27T11:55:00.000Z",
+        manageUrl: "https://flow.google.com/",
+      },
+      {
+        service: "colab",
+        label: "Colab",
+        remaining: 2472.73,
+        unit: "CU",
+        remainingPercent: 100,
+        burnRateHourly: 0,
+        activeAssignments: 0,
+        planLabel: "Colab Pro+",
+        eligibleGpus: ["A100", "L4", "T4"],
+        checkedAt: "2026-12-27T11:55:00.000Z",
+      },
+    ]);
+
+    const leftRows = resolveExternalCreditRows({ snapshot, now, showUsed: false });
+    expect(leftRows.map((row) => row.service)).toEqual(["colab", "googleFlow"]);
+
+    const [colabLeft, flowLeft] = leftRows;
+    expect(colabLeft).toMatchObject({
+      service: "colab",
+      label: "Colab",
+      shortLabel: "CU",
+      subText: "0/hr · idle",
+      active: false,
+      valueText: "2,473 CU",
+      available: true,
+      leftPercent: 100,
+      displayedPercent: 100,
+      tone: null,
+      planLabel: "Colab Pro+",
+      eligibleGpus: ["A100", "L4", "T4"],
+      manageUrl: "https://colab.research.google.com/",
+    });
+
+    expect(flowLeft).toMatchObject({
+      service: "googleFlow",
+      label: "Google Flow",
+      shortLabel: "30d",
+      subText: null,
+      valueText: "4,326 · 17%",
+      available: true,
+      leftPercent: 17,
+      displayedPercent: 17,
+      pace: "ahead",
+      timeLeft: 34,
+      ahead: true,
+      tone: "warning",
+      planLabel: "Google AI Ultra",
+      subscriptionRemaining: 4326,
+      topUpRemaining: 0,
+      resetsAt: "2027-01-06T16:00:00.000Z",
+      manageUrl: "https://flow.google.com/",
+    });
+
+    const usedRows = resolveExternalCreditRows({ snapshot, now, showUsed: true });
+    const [colabUsed, flowUsed] = usedRows;
+    expect(colabUsed).toMatchObject({
+      valueText: "2,473 CU",
+      leftPercent: 100,
+      displayedPercent: 0,
+    });
+    expect(flowUsed).toMatchObject({
+      valueText: "20,674 · 83%",
+      leftPercent: 17,
+      displayedPercent: 83,
+      pace: "ahead",
+      timeLeft: 34,
+      ahead: true,
+      tone: "warning",
+    });
+  });
+
+  it("formats active Colab burn rate and low-balance warning/error tones", () => {
+    const activeSnapshot = makeExternalSnapshot([
+      {
+        service: "colab",
+        label: "Colab",
+        remaining: 842.64,
+        unit: "CU",
+        remainingPercent: 42,
+        burnRateHourly: 12.4,
+        activeAssignments: 1,
+        checkedAt: "2026-12-27T11:58:00.000Z",
+      },
+    ]);
+    const [activeRow] = resolveExternalCreditRows({
+      snapshot: activeSnapshot,
+      now,
+      showUsed: false,
+    });
+    expect(activeRow).toMatchObject({
+      shortLabel: "CU",
+      subText: "12.4/hr · 1 VM",
+      active: true,
+      valueText: "842.6 CU",
+      leftPercent: 42,
+      displayedPercent: 42,
+      tone: null,
+    });
+
+    const warningSnapshot = makeExternalSnapshot([
+      {
+        service: "colab",
+        label: "Colab",
+        remaining: 150,
+        unit: "CU",
+        remainingPercent: 8,
+        burnRateHourly: 0,
+        activeAssignments: 0,
+        checkedAt: "2026-12-27T11:58:00.000Z",
+      },
+    ]);
+    const [warningRow] = resolveExternalCreditRows({
+      snapshot: warningSnapshot,
+      now,
+      showUsed: false,
+    });
+    expect(warningRow).toMatchObject({
+      valueText: "150 CU",
+      tone: "warning",
+    });
+
+    const errorSnapshot = makeExternalSnapshot([
+      {
+        service: "colab",
+        label: "Colab",
+        remaining: 25,
+        unit: "CU",
+        remainingPercent: 1,
+        burnRateHourly: 2.5,
+        activeAssignments: 2,
+        checkedAt: "2026-12-27T11:58:00.000Z",
+      },
+    ]);
+    const [errorRow] = resolveExternalCreditRows({
+      snapshot: errorSnapshot,
+      now,
+      showUsed: false,
+    });
+    expect(errorRow).toMatchObject({
+      valueText: "25 CU",
+      subText: "2.5/hr · 2 VMs",
+      active: true,
+      tone: "error",
+    });
+
+    const fractionalSnapshot = makeExternalSnapshot([
+      {
+        service: "colab",
+        label: "Colab",
+        remaining: 12.5,
+        unit: "CU",
+        remainingPercent: 1,
+        checkedAt: "2026-12-27T11:58:00.000Z",
+      },
+    ]);
+    const [fractionalRow] = resolveExternalCreditRows({
+      snapshot: fractionalSnapshot,
+      now,
+      showUsed: false,
+    });
+    expect(fractionalRow).toMatchObject({
+      valueText: "12.5 CU",
+      tone: "error",
+    });
+  });
+
+  it("preserves stale cached fallback metadata and unavailable state cleanly", () => {
+    const snapshot = makeExternalSnapshot([
+      {
+        service: "googleFlow",
+        label: "Google Flow",
+        remaining: 1800,
+        total: 25000,
+        unit: "credits",
+        checkedAt: "2026-12-27T08:00:00.000Z",
+        stale: true,
+        sourceNote: "Cached from last Chrome session",
+      },
+      {
+        service: "colab",
+        label: "Colab",
+        remaining: null,
+        unit: "CU",
+        checkedAt: "2026-12-27T11:59:00.000Z",
+        unavailableReason: "Sign in to Colab in Chrome",
+      },
+    ]);
+
+    const [colabRow, flowRow] = resolveExternalCreditRows({
+      snapshot,
+      now,
+      showUsed: false,
+    });
+
+    expect(colabRow).toMatchObject({
+      service: "colab",
+      available: false,
+      valueText: "--",
+      statusText: "Sign in to Colab in Chrome",
+      leftPercent: null,
+      displayedPercent: null,
+      tone: null,
+      stale: false,
+    });
+
+    expect(flowRow).toMatchObject({
+      service: "googleFlow",
+      available: true,
+      valueText: "1,800 · 7%",
+      leftPercent: 7,
+      displayedPercent: 7,
+      tone: "error",
+      stale: true,
+      sourceNote: "Cached from last Chrome session",
+      checkedAt: "2026-12-27T08:00:00.000Z",
+    });
+
+    const [fallbackUnavailable] = resolveExternalCreditRows({
+      snapshot: makeExternalSnapshot([
+        {
+          service: "googleFlow",
+          label: "Google Flow",
+          remaining: null,
+          unit: "credits",
+          checkedAt: "2026-12-27T11:59:00.000Z",
+        },
+      ]),
+      now,
+      showUsed: false,
+    });
+    expect(fallbackUnavailable).toMatchObject({
+      available: false,
+      valueText: "--",
+      statusText: "Unavailable",
+    });
   });
 });

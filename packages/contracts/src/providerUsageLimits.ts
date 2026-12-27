@@ -188,3 +188,42 @@ export const UsageLimitsReport = Schema.Struct({
   notices: Schema.Array(Schema.String),
 });
 export type UsageLimitsReport = typeof UsageLimitsReport.Type;
+
+export const ExternalCreditServiceId = Schema.Literals(["colab", "googleFlow"]);
+export type ExternalCreditServiceId = typeof ExternalCreditServiceId.Type;
+
+export const ExternalCreditEntry = Schema.Struct({
+  service: ExternalCreditServiceId,
+  label: TrimmedNonEmptyString,
+  remaining: Schema.NullOr(Schema.Number),
+  total: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  unit: TrimmedNonEmptyString,
+  remainingPercent: Schema.optionalKey(
+    Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 100 }))),
+  ),
+  resetsAt: Schema.optionalKey(IsoDateTime),
+  windowDurationMins: Schema.optionalKey(NonNegativeInt),
+  planLabel: Schema.optionalKey(TrimmedNonEmptyString),
+  subscriptionRemaining: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  topUpRemaining: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  burnRateHourly: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  activeAssignments: Schema.optionalKey(NonNegativeInt),
+  eligibleGpus: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
+  checkedAt: IsoDateTime,
+  stale: Schema.optionalKey(Schema.Boolean),
+  sourceNote: Schema.optionalKey(TrimmedNonEmptyString),
+  unavailableReason: Schema.optionalKey(TrimmedNonEmptyString),
+  manageUrl: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type ExternalCreditEntry = typeof ExternalCreditEntry.Type;
+
+export const ExternalCreditsInput = Schema.Struct({
+  force: Schema.optionalKey(Schema.Boolean),
+});
+export type ExternalCreditsInput = typeof ExternalCreditsInput.Type;
+
+export const ExternalCreditsSnapshot = Schema.Struct({
+  checkedAt: IsoDateTime,
+  entries: ForwardCompatibleArray(ExternalCreditEntry),
+});
+export type ExternalCreditsSnapshot = typeof ExternalCreditsSnapshot.Type;

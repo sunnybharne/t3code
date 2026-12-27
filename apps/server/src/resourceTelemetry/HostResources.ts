@@ -188,6 +188,77 @@ function darwinAvailableMemory(output: string): number | null {
   return Number.isSafeInteger(available) && Number(pageSize) > 0 ? available : null;
 }
 
+type GpuStats = Pick<
+  HostResourcesSnapshot,
+  "gpuUtilization" | "gpuName" | "gpuMemoryUsedBytes" | "gpuMemoryTotalBytes"
+>;
+
+function gpuUtilization(percent: string | undefined): number | null {
+  if (!percent || !/^-?\d+(?:\.\d+)?$/.test(percent)) return null;
+  return Math.min(100, Math.max(0, Number(percent))) / 100;
+}
+
+function gpuBytes(value: string | undefined, unit = 1): number | null {
+  if (!value || !/^\d+(?:\.\d+)?$/.test(value)) return null;
+  const bytes = Math.round(Number(value) * unit);
+  return Number.isSafeInteger(bytes) ? bytes : null;
+}
+
+function isBusierGpu(utilization: number | null, current: GpuStats): boolean {
+  return (
+    current.gpuUtilization === undefined || (utilization ?? -1) > (current.gpuUtilization ?? -1)
+  );
+}
+
+export function parseDarwinGpuStats(output: string): GpuStats {
+  let best: GpuStats = {};
+  let hasDevice = false;
+  for (const entry of output.split(/^[ |]*\+-o /m)) {
+    const stats = /"PerformanceStatistics"\s*=\s*\{([^}]*)\}/.exec(entry)?.[1];
+    if (!stats) continue;
+    const device = gpuUtilization(
+      /"Device Utilization %"\s*=\s*(-?\d+)\s*(?:,|$)/.exec(stats)?.[1],
+    );
+    const utilization =
+      device ?? gpuUtilization(/"Renderer Utilization %"\s*=\s*(-?\d+)\s*(?:,|$)/.exec(stats)?.[1]);
+    const used = gpuBytes(/"In use system memory"\s*=\s*(\d+)\s*(?:,|$)/.exec(stats)?.[1]);
+    if (utilization === null && used === null) continue;
+    const usesDevice = device !== null;
+    const preferred = usesDevice !== hasDevice ? usesDevice : isBusierGpu(utilization, best);
+    if (!preferred) continue;
+    hasDevice = usesDevice;
+    best = {
+      gpuUtilization: utilization,
+      gpuName: /"model"\s*=\s*"([^"]+)"/.exec(entry)?.[1]?.trim() || null,
+      gpuMemoryUsedBytes: used,
+    };
+  }
+  return best;
+}
+
+export function parseNvidiaSmiGpuStats(output: string): GpuStats {
+  let best: GpuStats = {};
+  for (const row of output.split("\n")) {
+    const fields = row.split(",").map((field) => field.trim());
+    if (fields.length !== 4) continue;
+    const [percent, name, used, total] = fields;
+    const utilization = gpuUtilization(percent);
+    if (!isBusierGpu(utilization, best)) continue;
+    best = {
+      gpuUtilization: utilization,
+      gpuName: name && name !== "[N/A]" ? name : null,
+      gpuMemoryUsedBytes: gpuBytes(used, 1024 ** 2),
+      gpuMemoryTotalBytes: gpuBytes(total, 1024 ** 2),
+    };
+  }
+  return best;
+}
+
+export function parseLinuxSysfsGpuUtilization(text: string): number | null {
+  const value = text.trim();
+  return /^\d+$/.test(value) && Number(value) <= 100 ? Number(value) / 100 : null;
+}
+
 /** A PSI file's `some` or `full` average over 10 or 60 s, in percent. */
 function psiAverage(text: string, kind: "some" | "full", window: "avg10" | "avg60"): number | null {
   const value = new RegExp(`^${kind} .*\\b${window}=(\\d+(?:\\.\\d+)?)`, "m").exec(text)?.[1];
@@ -1312,6 +1383,56 @@ const make = Effect.fn("makeHostResources")(function* () {
     } satisfies HostPressure;
   });
 
+  const sampleGpu = Effect.gen(function* () {
+    const options = { stdin: "ignore", stderr: "ignore" } as const;
+    if (platform === "darwin") {
+      const output = yield* spawner
+        .string(
+          ChildProcess.make(
+            "/usr/sbin/ioreg",
+            ["-r", "-d", "1", "-w", "0", "-c", "IOAccelerator"],
+            options,
+          ),
+        )
+        .pipe(
+          Effect.timeout("1 second"),
+          Effect.orElseSucceed(() => ""),
+        );
+      return parseDarwinGpuStats(output);
+    }
+    if (platform === "linux") {
+      const busy = yield* Effect.forEach([0, 1], (card) =>
+        readFile(`/sys/class/drm/card${card}/device/gpu_busy_percent`).pipe(
+          Effect.map(parseLinuxSysfsGpuUtilization),
+        ),
+      );
+      const valid = busy.filter((value) => value !== null);
+      if (valid.length > 0) return { gpuUtilization: Math.max(...valid) };
+      const installed = yield* fs
+        .exists("/usr/bin/nvidia-smi")
+        .pipe(Effect.orElseSucceed(() => false));
+      if (!installed) return {};
+    } else if (platform !== "win32") {
+      return {};
+    }
+    const output = yield* spawner
+      .string(
+        ChildProcess.make(
+          platform === "linux" ? "/usr/bin/nvidia-smi" : "nvidia-smi",
+          [
+            "--query-gpu=utilization.gpu,name,memory.used,memory.total",
+            "--format=csv,noheader,nounits",
+          ],
+          options,
+        ),
+      )
+      .pipe(
+        Effect.timeout("1500 millis"),
+        Effect.orElseSucceed(() => ""),
+      );
+    return parseNvidiaSmiGpuStats(output);
+  });
+
   const sample = Effect.fn("HostResources.sample")(function* () {
     const cgroup = yield* serverCgroup;
     const lastCpu = yield* Ref.get(lastSnapshotCpu);
@@ -1387,7 +1508,9 @@ const make = Effect.fn("makeHostResources")(function* () {
         memoryMax - (memoryCurrent - reclaimable),
       );
     }
-    const { disk, disks } = yield* sampleDisks;
+    const [{ disk, disks }, gpu] = yield* Effect.all([sampleDisks, sampleGpu], {
+      concurrency: "unbounded",
+    });
     yield* Ref.set(lastSnapshotCpu, cpu);
     return {
       sampledAt: DateTime.toEpochMillis(yield* DateTime.now),
@@ -1395,6 +1518,7 @@ const make = Effect.fn("makeHostResources")(function* () {
       cpuCount,
       availableMemoryBytes: Math.min(totalMemoryBytes, Math.max(0, availableMemoryBytes)),
       totalMemoryBytes,
+      ...gpu,
       diskFreeBytes: disk?.free ?? null,
       diskTotalBytes: disk?.total ?? null,
       ...(disks.length > 0 ? { disks } : {}),

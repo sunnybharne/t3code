@@ -243,7 +243,7 @@ export function ThreadDetailsCard({
         >
           {card}
           {belowCard ? (
-            <div ref={setBelowCardElement} className="shrink-0">
+            <div ref={setBelowCardElement} className="min-h-0 shrink overflow-y-auto">
               {belowCard}
             </div>
           ) : null}

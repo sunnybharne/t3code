@@ -1744,6 +1744,32 @@ export function createServerEnvironmentAtoms<R, E>(
       execute: (input: EnvironmentRpcInput<typeof WS_METHODS.serverGetHostResources>) =>
         request(WS_METHODS.serverGetHostResources, input).pipe(Effect.timeout("5 seconds")),
     }),
+    /** Higher-cadence host CPU/GPU/RAM snapshot for the right-side system load bars card. */
+    liveSystemLoad: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:server:live-system-load",
+      idleTtlMs: 0,
+      staleTimeMs: 5_000,
+      refreshIntervalMs: 5_000,
+      execute: (input: EnvironmentRpcInput<typeof WS_METHODS.serverGetHostResources>) =>
+        request(WS_METHODS.serverGetHostResources, input).pipe(Effect.timeout("5 seconds")),
+    }),
+    /** Live Google Colab and Google Flow credit balances and reset schedules. */
+    externalCredits: createEnvironmentQueryAtomFamily(runtime, {
+      label: "environment-data:server:external-credits",
+      idleTtlMs: 60_000,
+      staleTimeMs: 120_000,
+      refreshIntervalMs: 180_000,
+      execute: (input: EnvironmentRpcInput<typeof WS_METHODS.serverGetExternalCredits>) =>
+        request(WS_METHODS.serverGetExternalCredits, input).pipe(Effect.timeout("15 seconds")),
+    }),
+    refreshExternalCredits: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:refresh-external-credits",
+      tag: WS_METHODS.serverGetExternalCredits,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId }) => environmentId,
+      },
+    }),
     processResourceHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:process-resource-history",
       tag: WS_METHODS.serverGetProcessResourceHistory,
