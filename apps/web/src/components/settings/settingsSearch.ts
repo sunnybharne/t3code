@@ -357,6 +357,14 @@ const SETTINGS_SEARCH_ITEMS = [
     environmentOnly: true,
   },
   {
+    id: "subagent-model",
+    title: msg("Subagent model"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("subagent delegate parallel agent provider model reasoning effort")],
+    environmentOnly: true,
+  },
+  {
     id: "default-permissions",
     title: msg("Permissions"),
     to: "/settings/threads",

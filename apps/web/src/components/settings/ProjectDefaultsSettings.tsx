@@ -107,6 +107,15 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
     fallbackSelection?.instanceId,
     fallbackSelection?.model,
   );
+  const mixedSubagent = useScopedSettingsMixed(["subagentModelSelection"]);
+  const subagentSelection = settings.subagentModelSelection ?? selection;
+  const subagentEntry = entries.find((entry) => entry.instanceId === subagentSelection?.instanceId);
+  const subagentModelOptions = getCustomModelOptionsByInstance(
+    settings,
+    providers,
+    subagentSelection?.instanceId,
+    subagentSelection?.model,
+  );
   const mixedPermissions = useScopedSettingsMixed(["defaultRuntimeMode"]);
   const PermissionIcon = runtimeModeConfig[settings.defaultRuntimeMode].icon;
   const mixedWorkspace = useScopedSettingsMixed(["defaultThreadEnvMode"]);
@@ -362,6 +371,87 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
     />
   ) : null;
 
+  const subagentRow = !isProjectScope ? (
+    <SettingsRow
+      serverScoped
+      settingKeys={["subagentModelSelection"]}
+      mixed={mixedSubagent}
+      {...searchableSetting("subagent-model")}
+      description={gt`Always used for delegated subagents. Clear to inherit the parent thread's model.`}
+      resetAction={
+        mixedSubagent || settings.subagentModelSelection !== null ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset subagent model to inherit parent`}
+            onClick={() => updateSettings({ subagentModelSelection: null })}
+          />
+        ) : null
+      }
+      control={
+        subagentSelection ? (
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+            <ProviderModelPicker
+              environmentId={representative?.environmentId ?? null}
+              activeInstanceId={subagentSelection.instanceId}
+              model={subagentSelection.model}
+              lockedProvider={null}
+              instanceEntries={entries}
+              modelOptionsByInstance={subagentModelOptions}
+              triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+              triggerAriaLabel={gt`Subagent model`}
+              {...(mixedSubagent
+                ? { triggerLabel: gt({ context: "values differ across targets" })`Mixed` }
+                : settings.subagentModelSelection === null
+                  ? { triggerLabel: gt({ context: "no subagent model" })`Inherit parent` }
+                  : {})}
+              getModelDisabledReason={modelDisabledReason}
+              onInstanceModelChange={(instanceId, model) => {
+                const reason = modelDisabledReason(instanceId, model);
+                if (reason) {
+                  toastManager.add({
+                    type: "error",
+                    title: gt`Subagent model not saved`,
+                    description: reason,
+                  });
+                  return;
+                }
+                updateSettings({
+                  subagentModelSelection: pickModelSelection(
+                    mixedSubagent ? null : settings.subagentModelSelection,
+                    instanceId,
+                    model,
+                  ),
+                });
+              }}
+            />
+            {settings.subagentModelSelection !== null && subagentEntry && !mixedSubagent ? (
+              <TraitsPicker
+                provider={subagentEntry.driverKind}
+                models={subagentEntry.models}
+                model={subagentSelection.model}
+                modelOptions={subagentSelection.options ?? []}
+                allowPromptInjectedEffort={false}
+                triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                onModelOptionsChange={(options) =>
+                  updateSettings({
+                    subagentModelSelection: createModelSelection(
+                      subagentSelection.instanceId,
+                      subagentSelection.model,
+                      options,
+                    ),
+                  })
+                }
+              />
+            ) : null}
+          </div>
+        ) : (
+          <span className="text-sm text-muted-foreground">
+            <T>No providers available</T>
+          </span>
+        )
+      }
+    />
+  ) : null;
+
   return (
     <SettingsSection
       id={category === "source-control" ? "source-control-defaults" : "project-defaults"}
@@ -371,12 +461,14 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
         <>
           {modelRow}
           {fallbackRow}
+          {subagentRow}
           {workspaceRow}
         </>
       ) : category === "general" ? (
         <>
           {modelRow}
           {fallbackRow}
+          {subagentRow}
           <SettingsRow
             serverScoped
             settingKeys={["defaultRuntimeMode"]}

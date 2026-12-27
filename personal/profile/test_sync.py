@@ -30,6 +30,11 @@ class SyncProfileTests(unittest.TestCase):
                 "threadGroupsEnabled": True,
                 "usageHistoryRetentionDays": "unlimited",
                 "favorites": [{"provider": "codex", "model": "gpt-5"}],
+                "subagentModelSelection": {
+                    "instanceId": "antigravity",
+                    "model": "gemini-4-neon",
+                    "options": [{"id": "thought_level", "value": "xhigh"}],
+                },
                 # Sensitive / machine-local keys that MUST be stripped:
                 "projectSettingsOverrides": {"proj-1": {"worktreeBase": "/Users/alice/secret"}},
                 "worktreesDirectory": "/Users/alice/worktrees",
@@ -111,6 +116,7 @@ class SyncProfileTests(unittest.TestCase):
                     "threadGroupsEnabled",
                     "usageHistoryRetentionDays",
                     "favorites",
+                    "subagentModelSelection",
                     "providerInstances",
                 },
             )

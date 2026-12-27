@@ -32,6 +32,7 @@ PORTABLE_SETTINGS_KEYS: tuple[str, ...] = (
     "providerModelPreferences",
     "defaultModelSelection",
     "fallbackModelSelection",
+    "subagentModelSelection",
     "defaultRuntimeMode",
     "responseStreamingMode",
     "enableProviderUpdateChecks",
