@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-export PATH="/Users/sunnybharne/.local/share/vite-plus/bin:/Users/sunnybharne/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
+export PATH="$HOME/.local/share/vite-plus/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
 if [[ -d "/Library/Developer/CommandLineTools" ]]; then
   export DEVELOPER_DIR="/Library/Developer/CommandLineTools"
   export SDKROOT="/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk"
@@ -29,7 +29,7 @@ if [[ -n "$(git status --porcelain)" ]]; then
   exit 1
 fi
 
-git checkout personal >/dev/null 2>&1
+git checkout personal >/dev/null
 OLD_UPSTREAM="$(git rev-parse upstream/main 2>/dev/null || true)"
 OLD_LOCK_HASH="$(shasum pnpm-lock.yaml | awk '{print $1}')"
 
@@ -61,11 +61,28 @@ fi
 echo "Running targeted notification and weekly limits tests..."
 (cd "$REPO_DIR/apps/web" && vp test run src/components/ThreadNotificationCoordinator.badge.browser.test.ts src/components/chat/ThreadDetailsWeeklyLimitsCard.test.ts --browser.headless)
 
-echo "Building macOS arm64 desktop app..."
-vp run dist:desktop:artifact --platform mac --target dir --arch arm64 --output-dir "$STAGE_DIR"
+mkdir -p "$STAGE_DIR"
+BUILD_STAGE_DIR="$(mktemp -d "$STAGE_DIR/.staging.XXXXXX")"
+cleanup() {
+  rm -rf "$BUILD_STAGE_DIR"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-echo "Pushing personal branch to origin..."
-git push --force-with-lease origin personal
+echo "Building macOS arm64 desktop app..."
+vp run dist:desktop:artifact --platform mac --target dir --arch arm64 --output-dir "$BUILD_STAGE_DIR"
+
+find "$STAGE_DIR" -mindepth 1 -maxdepth 1 ! -path "$BUILD_STAGE_DIR" -exec rm -rf -- {} +
+find "$BUILD_STAGE_DIR" -mindepth 1 -maxdepth 1 -exec mv -- {} "$STAGE_DIR/" \;
+rmdir "$BUILD_STAGE_DIR"
+
+ORIGIN_PERSONAL="$(git rev-parse origin/personal 2>/dev/null || true)"
+LOCAL_HEAD="$(git rev-parse HEAD)"
+if [[ "$ALREADY_UP_TO_DATE" -eq 0 || "$LOCAL_HEAD" != "$ORIGIN_PERSONAL" ]]; then
+  echo "Pushing personal branch to origin..."
+  git push --force-with-lease origin personal
+fi
 
 echo "Installing or staging app..."
 "$INSTALL_SCRIPT"

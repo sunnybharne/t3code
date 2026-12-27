@@ -11,10 +11,12 @@ python3 personal/profile/sync.py            # macOS (~/.sunnycode/userdata)
 python personal\profile\sync.py             # Windows (%USERPROFILE%\.sunnycode\userdata)
 ```
 
-Preserves local `projectSettingsOverrides`, `voiceMicrophone`, and `voiceMicrophones` if already present.
+Merges explicitly allowlisted portable keys into existing local settings, preserving all machine-specific keys (such as `projectSettingsOverrides`, `mcpServers`, `observability`, `deviceHosts`, `providerInstances.*.environment`, `voiceMicrophone`, and `voiceMicrophones`).
 
 ## Refresh repo from local S Code
 
 ```sh
 python3 personal/profile/sync.py --export
 ```
+
+`--export` copies only explicitly allowlisted portable keys and sanitizes `providerInstances` to `driver`, `enabled`, and `usageAccess`.

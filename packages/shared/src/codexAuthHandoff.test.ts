@@ -33,7 +33,14 @@ const callbackUrl = `http://127.0.0.1:54213/auth/callback?state=${"a".repeat(43)
 
 describe("Codex desktop handoff", () => {
   it("keeps the hosted return route, account, and environment with the code in a fragment", () => {
-    expect(readCodexAuthHandoff(codexAuthHandoffUrl(input), false)).toEqual(input);
+    const handoff = codexAuthHandoffUrl(input);
+    expect(readCodexAuthHandoff(handoff, false)).toEqual(input);
+    expect(readCodexAuthHandoff(handoff.replace(/^t3code:/, "sunnycode:"), false)).toEqual(input);
+    const devHandoff = codexAuthHandoffUrl(input, true);
+    expect(readCodexAuthHandoff(devHandoff.replace(/^t3code-dev:/, "sunnycode-dev:"), true)).toEqual(
+      input,
+    );
+    expect(readCodexAuthHandoff(handoff.replace(/^t3code:/, "sunnycode:"), true)).toBeUndefined();
     const delivery = codexAuthDeliveryUrl(input, callbackUrl);
     expect(new URL(delivery).search).toBe("");
     expect(readCodexAuthDelivery(delivery)).toEqual({
