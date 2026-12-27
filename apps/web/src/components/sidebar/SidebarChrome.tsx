@@ -4,6 +4,7 @@ import {
   ChartNoAxesColumnIcon,
   SettingsIcon,
   GiftIcon,
+  WorkflowIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { T, useGT } from "gt-react";
@@ -289,6 +290,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     void navigate({ to: "/wrapped" });
   };
 
+  const handleWorkbenchClick = () => {
+    closeMobileSidebar();
+    void navigate({ to: "/workbench" });
+  };
+
   const handleBackClick = () => {
     closeMobileSidebar();
     void navigateToMainApp();
@@ -344,6 +350,11 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               onClick={handleUsageClick}
             />
           ) : null}
+          <SidebarUtilityItem
+            icon={<WorkflowIcon />}
+            label={gt`Papliba Workbench`}
+            onClick={handleWorkbenchClick}
+          />
           <SidebarUtilityItem
             icon={
               <>

@@ -89,6 +89,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverPrepareTriage]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverStartAntigravityVoiceHub]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverStopAntigravityVoiceHub]: AuthOrchestrationOperateScope,
+  [WS_METHODS.serverStartPaplibaWorkbench]: AuthOrchestrationOperateScope,
+  [WS_METHODS.serverStopPaplibaWorkbench]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksUpsert]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksSetEnabled]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksDelete]: AuthOrchestrationOperateScope,

@@ -273,6 +273,7 @@ import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as NpmRelease from "./cloud/npmRelease.ts";
 import * as ExternalCredits from "./usage/ExternalCredits.ts";
 import * as AntigravityVoiceHub from "./voice/AntigravityVoiceHub.ts";
+import * as PaplibaWorkbenchService from "./workbench/PaplibaWorkbenchService.ts";
 import * as RelayTracing from "./cloud/relayTracing.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
@@ -3554,6 +3555,7 @@ const layerWsRpc = (
         const npmRelease = yield* NpmRelease.NpmRelease;
         const externalCredits = yield* ExternalCredits.ExternalCredits;
         const antigravityVoiceHub = yield* AntigravityVoiceHub.AntigravityVoiceHub;
+        const paplibaWorkbench = yield* PaplibaWorkbenchService.PaplibaWorkbenchService;
         const config = yield* ServerConfig.ServerConfig;
         const storageCleanup = yield* StorageCleanup.StorageCleanup;
         const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
@@ -4501,6 +4503,9 @@ const layerWsRpc = (
           [WS_METHODS.serverGetAntigravityVoiceHubStatus]: (_input) => antigravityVoiceHub.status,
           [WS_METHODS.serverStartAntigravityVoiceHub]: (input) => antigravityVoiceHub.start(input),
           [WS_METHODS.serverStopAntigravityVoiceHub]: (_input) => antigravityVoiceHub.stop,
+          [WS_METHODS.serverGetPaplibaWorkbenchStatus]: (_input) => paplibaWorkbench.status,
+          [WS_METHODS.serverStartPaplibaWorkbench]: (input) => paplibaWorkbench.start(input),
+          [WS_METHODS.serverStopPaplibaWorkbench]: (_input) => paplibaWorkbench.stop,
           [WS_METHODS.serverGetProcessResourceHistory]: (input) =>
             processResourceMonitor.readHistory(input),
           [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
@@ -5330,6 +5335,7 @@ export const layer = Layer.unwrap(
     const npmRelease = yield* NpmRelease.NpmRelease;
     const externalCredits = yield* ExternalCredits.ExternalCredits;
     const antigravityVoiceHub = yield* AntigravityVoiceHub.AntigravityVoiceHub;
+    const paplibaWorkbench = yield* PaplibaWorkbenchService.PaplibaWorkbenchService;
     const pullRequests = yield* PullRequestService.PullRequestService;
     const issues = yield* IssueService.IssueService;
     const threadIssues = yield* ThreadIssueService.ThreadIssueService;
@@ -5374,6 +5380,9 @@ export const layer = Layer.unwrap(
                 Layer.provide(Layer.succeed(ExternalCredits.ExternalCredits, externalCredits)),
                 Layer.provide(
                   Layer.succeed(AntigravityVoiceHub.AntigravityVoiceHub, antigravityVoiceHub),
+                ),
+                Layer.provide(
+                  Layer.succeed(PaplibaWorkbenchService.PaplibaWorkbenchService, paplibaWorkbench),
                 ),
                 Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
                 Layer.provide(Layer.succeed(ServerSelfUpdate.RefusedUpdates, refusedUpdates)),
@@ -5423,4 +5432,5 @@ export const layer = Layer.unwrap(
   Layer.provide(NpmRelease.layer),
   Layer.provide(ExternalCredits.layer),
   Layer.provide(AntigravityVoiceHub.layer),
+  Layer.provide(PaplibaWorkbenchService.layer),
 );

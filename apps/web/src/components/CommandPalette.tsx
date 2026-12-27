@@ -2056,6 +2056,27 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push({
     kind: "action",
+    value: "action:papliba-workbench",
+    searchTerms: [
+      "papliba",
+      "workbench",
+      "workflow",
+      "workflows",
+      "dag",
+      "yaml",
+      "swimlane",
+      "pipeline",
+      "agent",
+    ],
+    title: gt`Open Papliba Workbench`,
+    icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/workbench" });
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
     value: "action:voice-commander",
     searchTerms: [
       "voice",

@@ -452,6 +452,7 @@ import {
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
 import { AntigravityVoiceHubStartInput, AntigravityVoiceHubState } from "./antigravityVoiceHub.ts";
+import { PaplibaWorkbenchStartInput, PaplibaWorkbenchState } from "./paplibaWorkbench.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
 import { WrappedHistory, WrappedReadError } from "./wrapped.ts";
 import {
@@ -705,6 +706,9 @@ export const WS_METHODS = {
   serverGetAntigravityVoiceHubStatus: "server.getAntigravityVoiceHubStatus",
   serverStartAntigravityVoiceHub: "server.startAntigravityVoiceHub",
   serverStopAntigravityVoiceHub: "server.stopAntigravityVoiceHub",
+  serverGetPaplibaWorkbenchStatus: "server.getPaplibaWorkbenchStatus",
+  serverStartPaplibaWorkbench: "server.startPaplibaWorkbench",
+  serverStopPaplibaWorkbench: "server.stopPaplibaWorkbench",
   serverGetProcessResourceHistory: "server.getProcessResourceHistory",
   serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
@@ -1345,6 +1349,24 @@ const WsServerStartAntigravityVoiceHubRpc = Rpc.make(WS_METHODS.serverStartAntig
 const WsServerStopAntigravityVoiceHubRpc = Rpc.make(WS_METHODS.serverStopAntigravityVoiceHub, {
   payload: Schema.Struct({}),
   success: AntigravityVoiceHubState,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerGetPaplibaWorkbenchStatusRpc = Rpc.make(WS_METHODS.serverGetPaplibaWorkbenchStatus, {
+  payload: Schema.Struct({}),
+  success: PaplibaWorkbenchState,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerStartPaplibaWorkbenchRpc = Rpc.make(WS_METHODS.serverStartPaplibaWorkbench, {
+  payload: PaplibaWorkbenchStartInput,
+  success: PaplibaWorkbenchState,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerStopPaplibaWorkbenchRpc = Rpc.make(WS_METHODS.serverStopPaplibaWorkbench, {
+  payload: Schema.Struct({}),
+  success: PaplibaWorkbenchState,
   error: EnvironmentAuthorizationError,
 });
 
@@ -2931,6 +2953,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetAntigravityVoiceHubStatusRpc,
   WsServerStartAntigravityVoiceHubRpc,
   WsServerStopAntigravityVoiceHubRpc,
+  WsServerGetPaplibaWorkbenchStatusRpc,
+  WsServerStartPaplibaWorkbenchRpc,
+  WsServerStopPaplibaWorkbenchRpc,
   WsServerGetProcessResourceHistoryRpc,
   WsServerGetResourceTelemetryHistoryRpc,
   WsServerRetryResourceTelemetryRpc,

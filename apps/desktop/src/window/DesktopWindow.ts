@@ -15,6 +15,7 @@ import { msg } from "gt-i18n";
 
 import type { DesktopSnapShotEvent } from "@t3tools/contracts/ipc";
 import { isLoopbackAntigravityHubUrl } from "@t3tools/contracts/antigravityVoiceHub";
+import { isLoopbackPaplibaWorkbenchUrl } from "@t3tools/contracts/paplibaWorkbench";
 import type { DatabaseMigrationProgress } from "@t3tools/contracts/server";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 
@@ -68,6 +69,12 @@ import {
   isAntigravityVoiceHubAttachAllowed,
   isConfiguredAntigravityVoiceHubSession,
 } from "./antigravityVoiceHubWebview.ts";
+import {
+  configurePaplibaWorkbenchSession,
+  hardenPaplibaWorkbenchWebPreferences,
+  isConfiguredPaplibaWorkbenchSession,
+  isPaplibaWorkbenchAttachAllowed,
+} from "./paplibaWorkbenchWebview.ts";
 import { renderHtml } from "../DesktopHtml.ts";
 import connectingTemplate from "./connecting.html?raw";
 
@@ -778,6 +785,13 @@ export const make = Effect.gen(function* () {
         });
         return;
       }
+      if (isPaplibaWorkbenchAttachAllowed(params.partition, params.src)) {
+        hardenPaplibaWorkbenchWebPreferences(webPreferences);
+        configurePaplibaWorkbenchSession({
+          session: Electron.session.fromPartition(params.partition),
+        });
+        return;
+      }
       if (
         typeof params.partition !== "string" ||
         !previewManager.isBrowserPartition(params.partition)
@@ -943,6 +957,22 @@ export const make = Effect.gen(function* () {
         });
         contents.on("will-navigate", (navEvent, url) => {
           if (url === "about:blank" || isLoopbackAntigravityHubUrl(url)) return;
+          navEvent.preventDefault();
+          if (Option.isSome(ElectronShell.parseWebExternalUrl(url))) {
+            void runPromise(electronShell.openExternal(url));
+          }
+        });
+        return;
+      }
+      if (isConfiguredPaplibaWorkbenchSession(contents.session)) {
+        contents.setWindowOpenHandler(({ url }) => {
+          if (Option.isSome(ElectronShell.parseWebExternalUrl(url))) {
+            void runPromise(electronShell.openExternal(url));
+          }
+          return { action: "deny" };
+        });
+        contents.on("will-navigate", (navEvent, url) => {
+          if (url === "about:blank" || isLoopbackPaplibaWorkbenchUrl(url)) return;
           navEvent.preventDefault();
           if (Option.isSome(ElectronShell.parseWebExternalUrl(url))) {
             void runPromise(electronShell.openExternal(url));
