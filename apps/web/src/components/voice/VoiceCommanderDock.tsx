@@ -447,6 +447,7 @@ export function VoiceCommanderDock() {
                   className="h-full w-full flex-1 border-0"
                 />
               ) : (
+                // oxlint-disable-next-line react/iframe-missing-sandbox -- Antigravity Voice Hub is a localhost-only app requiring scripts, storage, and microphone access.
                 <iframe
                   key={reloadNonce}
                   src={hubState.url}

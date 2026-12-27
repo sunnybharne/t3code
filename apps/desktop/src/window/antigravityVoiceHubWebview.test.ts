@@ -1,5 +1,5 @@
 import { ANTIGRAVITY_VOICE_HUB_PARTITION } from "@t3tools/contracts/antigravityVoiceHub";
-import { assert, describe, it, vi } from "vitest";
+import { assert, describe, it, vi } from "vite-plus/test";
 
 import {
   configureAntigravityVoiceHubSession,
@@ -60,10 +60,10 @@ describe("antigravityVoiceHubWebview", () => {
     let checkHandler: ((wc: unknown, permission: string, origin: string) => boolean) | undefined;
 
     const fakeSession = {
-      setPermissionRequestHandler: vi.fn((fn) => {
+      setPermissionRequestHandler: vi.fn((fn: typeof requestHandler) => {
         requestHandler = fn;
       }),
-      setPermissionCheckHandler: vi.fn((fn) => {
+      setPermissionCheckHandler: vi.fn((fn: typeof checkHandler) => {
         checkHandler = fn;
       }),
     };
