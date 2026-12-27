@@ -8,6 +8,7 @@ import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import { msg, useGT, useMessages } from "gt-react";
 import { TrendingUpIcon } from "lucide-react";
+import { useId } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
@@ -46,6 +47,7 @@ export function ThreadDetailsWeeklyLimitsCard({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const headingId = useId();
   const providers = resolveProvidersForCwd(
     useAtomValue(serverEnvironment.providersValueAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS,
     cwd,
@@ -61,10 +63,10 @@ export function ThreadDetailsWeeklyLimitsCard({
       data-thread-details-card
       data-thread-weekly-limits-card
     >
-      <section aria-labelledby="thread-details-weekly-limits-heading" className="px-2 pt-2 pb-2.5">
+      <section aria-labelledby={headingId} className="px-2 pt-2 pb-2.5">
         <div className="mb-1 flex min-h-7 min-w-0 items-center justify-between gap-2 px-2.5">
           <h3
-            id="thread-details-weekly-limits-heading"
+            id={headingId}
             className="min-w-0 truncate text-2xs font-medium text-muted-foreground select-none"
           >
             {gt`Usage limits`}
@@ -132,6 +134,7 @@ function WeeklyLimitRow({
 }) {
   const gt = useGT();
   const m = useMessages();
+  const headingId = useId();
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const hasWindows = entry.windows.length > 0;
 

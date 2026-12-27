@@ -704,3 +704,19 @@ it("keeps in-app thread toasts persistent until opened or replaced", async () =>
   app.openThread("one", "thread");
   expect(state.closeToast).toHaveBeenCalledWith("toast-2");
 });
+
+it("dismisses open persistent in-app toasts when in-app notifications toggle off while desktop notifications stay on", async () => {
+  await using app = setup();
+  focused = true;
+  state.mode = "notifications-and-sound";
+  state.inApp = true;
+  state.toast.mockReturnValue("persistent-toast");
+  app.start();
+
+  state.shells.set("one", shell({ hasPendingApprovals: true, pendingRequestId: "request-1" }));
+  await vi.waitFor(() => expect(state.toast).toHaveBeenCalledTimes(1));
+
+  state.inApp = false;
+  app.changeSettings();
+  expect(state.closeToast).toHaveBeenCalledWith("persistent-toast");
+});

@@ -311,13 +311,23 @@ export const make = Effect.gen(function* () {
       };
       const resumeProviderAuth = (value: string | undefined) => {
         const destination = providerAuthReturnUrl(value);
-        const expectedOrigin = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}://app`;
-        if (!destination?.startsWith(`${expectedOrigin}/`)) return false;
+        const allowedOrigins = ElectronProtocol.getAcceptedDesktopSchemes(
+          environment.isDevelopment,
+        ).map((scheme) => `${scheme}://${ElectronProtocol.DESKTOP_HOST}`);
+        const matchedOrigin = allowedOrigins.find((origin) =>
+          destination?.startsWith(`${origin}/`),
+        );
+        if (!destination || !matchedOrigin) return false;
+        const canonicalOrigin = ElectronProtocol.getDesktopOrigin(environment.isDevelopment);
+        const targetUrl =
+          matchedOrigin === canonicalOrigin
+            ? destination
+            : `${canonicalOrigin}${destination.slice(matchedOrigin.length)}`;
         void runPromise(
           Effect.gen(function* () {
             const mainWindow = yield* electronWindow.currentMainOrFirst;
             if (Option.isNone(mainWindow)) return;
-            yield* Effect.promise(() => mainWindow.value.loadURL(destination));
+            yield* Effect.promise(() => mainWindow.value.loadURL(targetUrl));
             yield* electronWindow.reveal(mainWindow.value);
           }).pipe(
             Effect.catchCause((cause) =>
@@ -350,7 +360,9 @@ export const make = Effect.gen(function* () {
         void runPromise(webLinks.receive(NodeURL.pathToFileURL(file).href));
       };
       for (const file of pendingOpenFiles.splice(0)) handleOpenFile(file);
-      const appSchemePrefix = `${ElectronProtocol.getDesktopScheme(environment.isDevelopment)}://`;
+      const appSchemePrefixes = ElectronProtocol.getAcceptedDesktopSchemes(
+        environment.isDevelopment,
+      ).map((scheme) => `${scheme}://`);
       let relaunchAfterQuit = false;
       handleSecondInstance = (argv, additionalData) => {
         // dev-electron.mjs tags its launches. One that lost the single-instance lock to a
@@ -382,7 +394,7 @@ export const make = Effect.gen(function* () {
           return;
         // Clerk handles its own app-scheme OAuth callbacks; never treat them as a channel switch.
         const hasAppSchemeUrl = argv?.some((value) =>
-          value.toLowerCase().startsWith(appSchemePrefix),
+          appSchemePrefixes.some((prefix) => value.toLowerCase().startsWith(prefix)),
         );
         if (!hasAppSchemeUrl && promptChannelSwitch(additionalData)) return;
         void runPromise(

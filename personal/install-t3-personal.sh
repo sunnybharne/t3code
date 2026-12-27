@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-export PATH="/Users/sunnybharne/.local/share/vite-plus/bin:/Users/sunnybharne/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
+export PATH="$HOME/.local/share/vite-plus/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
 
-REPO_DIR="/Users/sunnybharne/code/t3code"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 STAGE_DIR="$REPO_DIR/release-personal"
 DEST_APP="/Applications/Sunny Code.app"
 OLD_APP="/Applications/T3 Code (Personal).app"
@@ -16,9 +17,9 @@ for arg in "$@"; do
   esac
 done
 
-BUILT_APP="$(find "$STAGE_DIR" -maxdepth 2 -name "*.app" -type d | head -n 1 || true)"
+BUILT_APP="$(find "$STAGE_DIR" -maxdepth 2 -name "Sunny Code.app" -type d | head -n 1 || true)"
 if [[ -z "$BUILT_APP" || ! -d "$BUILT_APP" ]]; then
-  echo "No staged .app found under $STAGE_DIR. Run sync-t3-personal.sh first." >&2
+  echo "No staged Sunny Code.app found under $STAGE_DIR. Run sync-t3-personal.sh first." >&2
   exit 1
 fi
 
@@ -46,12 +47,33 @@ if is_sunny_running; then
 fi
 
 TMP_APP="/Applications/.Sunny Code.app.staging.$$"
-rm -rf "$TMP_APP"
+BACKUP_APP="/Applications/.Sunny Code.app.backup.$$"
+cleanup() {
+  rm -rf "$TMP_APP"
+  if [[ -d "$BACKUP_APP" && ! -d "$DEST_APP" ]]; then
+    mv "$BACKUP_APP" "$DEST_APP" || true
+  fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+rm -rf "$TMP_APP" "$BACKUP_APP"
 echo "Copying $BUILT_APP -> $DEST_APP..."
 ditto "$BUILT_APP" "$TMP_APP"
 xattr -dr com.apple.quarantine "$TMP_APP" 2>/dev/null || true
-rm -rf "$DEST_APP"
-mv "$TMP_APP" "$DEST_APP"
+
+if [[ -d "$DEST_APP" ]]; then
+  mv "$DEST_APP" "$BACKUP_APP"
+fi
+if ! mv "$TMP_APP" "$DEST_APP"; then
+  echo "Failed to swap $DEST_APP into place; restoring previous installation..." >&2
+  if [[ -d "$BACKUP_APP" ]]; then
+    mv "$BACKUP_APP" "$DEST_APP" || true
+  fi
+  exit 1
+fi
+rm -rf "$BACKUP_APP"
 rm -rf "$OLD_APP" 2>/dev/null || true
 echo "Installed: $DEST_APP"
 
