@@ -59,7 +59,7 @@
   "followUpBehavior": "queue",
   "sideThreadOpenTarget": "main",
   "fileLinkOpenTarget": "dialog",
-  "proactivePanelsEnabled": false,
+  "proactivePanelsEnabled": true,
   "showSkillsInSlashMenu": true,
   "boringSidebarEnabled": false,
   "boringSidebarMultilineRows": false,
