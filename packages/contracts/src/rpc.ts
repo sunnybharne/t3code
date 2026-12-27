@@ -451,6 +451,7 @@ import {
   ProviderConsumeResetCreditInput,
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
+import { AntigravityVoiceHubStartInput, AntigravityVoiceHubState } from "./antigravityVoiceHub.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
 import { WrappedHistory, WrappedReadError } from "./wrapped.ts";
 import {
@@ -701,6 +702,9 @@ export const WS_METHODS = {
   serverGetProcessDiagnostics: "server.getProcessDiagnostics",
   serverGetHostResources: "server.getHostResources",
   serverGetExternalCredits: "server.getExternalCredits",
+  serverGetAntigravityVoiceHubStatus: "server.getAntigravityVoiceHubStatus",
+  serverStartAntigravityVoiceHub: "server.startAntigravityVoiceHub",
+  serverStopAntigravityVoiceHub: "server.stopAntigravityVoiceHub",
   serverGetProcessResourceHistory: "server.getProcessResourceHistory",
   serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
@@ -1320,6 +1324,27 @@ const WsServerGetHostResourcesRpc = Rpc.make(WS_METHODS.serverGetHostResources, 
 const WsServerGetExternalCreditsRpc = Rpc.make(WS_METHODS.serverGetExternalCredits, {
   payload: ExternalCreditsInput,
   success: ExternalCreditsSnapshot,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerGetAntigravityVoiceHubStatusRpc = Rpc.make(
+  WS_METHODS.serverGetAntigravityVoiceHubStatus,
+  {
+    payload: Schema.Struct({}),
+    success: AntigravityVoiceHubState,
+    error: EnvironmentAuthorizationError,
+  },
+);
+
+const WsServerStartAntigravityVoiceHubRpc = Rpc.make(WS_METHODS.serverStartAntigravityVoiceHub, {
+  payload: AntigravityVoiceHubStartInput,
+  success: AntigravityVoiceHubState,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerStopAntigravityVoiceHubRpc = Rpc.make(WS_METHODS.serverStopAntigravityVoiceHub, {
+  payload: Schema.Struct({}),
+  success: AntigravityVoiceHubState,
   error: EnvironmentAuthorizationError,
 });
 
@@ -2903,6 +2928,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetProcessDiagnosticsRpc,
   WsServerGetHostResourcesRpc,
   WsServerGetExternalCreditsRpc,
+  WsServerGetAntigravityVoiceHubStatusRpc,
+  WsServerStartAntigravityVoiceHubRpc,
+  WsServerStopAntigravityVoiceHubRpc,
   WsServerGetProcessResourceHistoryRpc,
   WsServerGetResourceTelemetryHistoryRpc,
   WsServerRetryResourceTelemetryRpc,
