@@ -23,7 +23,7 @@ if [[ -z "$BUILT_APP" || ! -d "$BUILT_APP" ]]; then
 fi
 
 is_sunny_running() {
-  pgrep -f "/Applications/Sunny Code\.app/Contents/MacOS/" >/dev/null 2>&1
+  pgrep -af "^/Applications/Sunny Code\.app/Contents/MacOS/" >/dev/null 2>&1
 }
 
 if is_sunny_running; then
