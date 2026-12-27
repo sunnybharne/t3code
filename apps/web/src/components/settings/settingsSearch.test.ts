@@ -79,6 +79,13 @@ describe("searchSettings", () => {
         scope: "environment-defaults",
       });
     }
+    for (const query of ["subagent", "subagent model"]) {
+      expect(searchSettings(query)[0]).toMatchObject({
+        id: "subagent-model",
+        to: "/settings/threads",
+        scope: "environment-defaults",
+      });
+    }
   });
 
   it("finds settings by the section heading they sit under", () => {

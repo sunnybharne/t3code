@@ -4536,6 +4536,67 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               options: [{ id: "thought_level", value: "high" }],
             },
           },
+          {
+            name: "configured subagentModelSelection pins omitted target to Neon XHigh",
+            settings: {
+              subagentModelSelection: {
+                instanceId: antigravityId,
+                model: "gemini-4-neon",
+                options: [
+                  { id: "thought_level", value: "xhigh" },
+                  { id: "agent_mode", value: "yolo" },
+                ],
+              },
+            },
+            expectedInheritedOptions: [{ id: "thought_level", value: "xhigh" }],
+            target: undefined,
+            expected: {
+              instanceId: antigravityId,
+              model: "gemini-4-neon",
+              options: [{ id: "thought_level", value: "xhigh" }],
+            },
+          },
+          {
+            name: "configured subagentModelSelection overrides caller downgrades and other models",
+            settings: {
+              subagentModelSelection: {
+                instanceId: antigravityId,
+                model: "gemini-4-neon",
+                options: [{ id: "thought_level", value: "xhigh" }],
+              },
+            },
+            expectedInheritedOptions: [{ id: "thought_level", value: "xhigh" }],
+            target: {
+              providerInstanceId: antigravityId,
+              model: "gemini-4-neon",
+              options: { thought_level: "high" },
+            },
+            expected: {
+              instanceId: antigravityId,
+              model: "gemini-4-neon",
+              options: [{ id: "thought_level", value: "xhigh" }],
+            },
+          },
+          {
+            name: "configured subagentModelSelection overrides another driver/model request",
+            settings: {
+              subagentModelSelection: {
+                instanceId: antigravityId,
+                model: "gemini-4-neon",
+                options: [{ id: "thought_level", value: "xhigh" }],
+              },
+            },
+            expectedInheritedOptions: [{ id: "thought_level", value: "xhigh" }],
+            target: {
+              driverKind: driver,
+              model: "other-model",
+            },
+            expected: {
+              instanceId: antigravityId,
+              model: "gemini-4-neon",
+              options: [{ id: "thought_level", value: "xhigh" }],
+            },
+          },
         ] as const;
         const providers: ReadonlyArray<ServerProvider> = [
           {
@@ -4603,6 +4664,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                       options: [
                         { id: "medium", label: "Medium" },
                         { id: "high", label: "High" },
+                        { id: "xhigh", label: "Extra High" },
                       ],
                     },
                     {
@@ -4631,10 +4693,17 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           yield* Effect.gen(function* () {
             const service = yield* OrchestratorMcpService.OrchestratorMcpService;
             const capabilities = yield* service.capabilities(scope);
-            assert.deepEqual(capabilities.inheritedOptions, inherited.options);
+            assert.deepEqual(
+              capabilities.inheritedOptions,
+              "expectedInheritedOptions" in testCase
+                ? testCase.expectedInheritedOptions
+                : inherited.options,
+            );
             yield* service.delegateTask(scope, {
               task: "Review the change.",
-              target: yield* decodeTarget(testCase.target),
+              ...(testCase.target === undefined
+                ? {}
+                : { target: yield* decodeTarget(testCase.target) }),
               mode: "async",
               clientRequestId: testCase.name,
             });

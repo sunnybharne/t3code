@@ -12485,5 +12485,11 @@
   "bb1270b2126e33f3": ["환경 ", ["count"], "개에서"],
   "7411bdeb7cecff5d": [["environment"], "에서 다른 클라이언트를 모두 로그아웃할까요?"],
   "a3ba97233cdeb61c": ["환경 ", ["count"], "개에서 다른 클라이언트를 모두 로그아웃할까요?"],
-  "5effc6199cade99e": ["다른 컴퓨터에서의 연결이 작동하지 않게 됩니다: ", ["machines"], "."]
+  "5effc6199cade99e": ["다른 컴퓨터에서의 연결이 작동하지 않게 됩니다: ", ["machines"], "."],
+  "02319450644c7f0a": "Always used for delegated subagents. Clear to inherit the parent thread's model.",
+  "63d3c24d3a05262d": "Reset subagent model to inherit parent",
+  "6c4d93c360dd9af7": "Subagent model",
+  "1b5f6fc1c54c7863": "Inherit parent",
+  "3fd88d4f8ddb00c1": "Subagent model not saved",
+  "2bcc1e84a7771218": "subagent delegate parallel agent provider model reasoning effort"
 }

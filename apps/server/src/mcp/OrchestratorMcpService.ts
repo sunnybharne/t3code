@@ -625,13 +625,18 @@ const selectsModel = (selection: ModelSelection, provider: ServerProvider, model
  * model. An agent's own mode is left out: a saved one must not widen what the task may do.
  */
 export function savedModelOptions(
-  settings: Pick<ServerSettingsValues, "defaultModelSelection" | "fallbackModelSelection">,
+  settings: Pick<
+    ServerSettingsValues,
+    "defaultModelSelection" | "fallbackModelSelection" | "subagentModelSelection"
+  >,
   provider: ServerProvider,
   model: string,
 ): ReadonlyArray<ProviderOptionSelection> | undefined {
-  const saved = [settings.defaultModelSelection, settings.fallbackModelSelection].find(
-    (selection) => selection !== null && selectsModel(selection, provider, model),
-  );
+  const saved = [
+    settings.subagentModelSelection,
+    settings.defaultModelSelection,
+    settings.fallbackModelSelection,
+  ].find((selection) => selection !== null && selectsModel(selection, provider, model));
   const descriptors = advertisedModel(provider, model)?.capabilities?.optionDescriptors;
   return withoutAgentModePicks(
     knownOptions(withLegacyUltracodeEffort(descriptors, saved?.options), descriptors),
@@ -2144,49 +2149,57 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.mapError(threadManagementFailure));
 
-  const resolveTargetRechecking = (
-    input: Parameters<typeof resolveTarget>[0] & { readonly cwd: string | undefined },
-  ) => {
-    const instanceId =
-      input.target?.providerInstanceId ??
-      (input.target?.driverKind === undefined
-        ? input.parent.thread.modelSelection.instanceId
-        : undefined);
-    const resolved = resolveTarget({
-      ...input,
-      providers: withWorkspaceModels(input.providers, input.cwd),
-    });
-    if (instanceId === undefined) return resolved;
-    const cwd = input.cwd;
-    return resolved.pipe(
-      // The folder can offer options, such as its own agents, that the machine's models lack.
-      Effect.catchIf(
-        (error) => error.code === "invalid_request" && input.target?.options !== undefined,
-        (error) =>
-          cwd === undefined
-            ? Effect.fail(error)
-            : scanWorkspace(instanceId, cwd, { modelsOnly: true }).pipe(
-                Effect.flatMap((providers) =>
-                  resolveTarget({ ...input, providers: withWorkspaceModels(providers, cwd) }),
+  const resolveTargetRechecking = Effect.fn("OrchestratorMcpService.resolveTargetRechecking")(
+    function* (input: Parameters<typeof resolveTarget>[0] & { readonly cwd: string | undefined }) {
+      const configuredSubagentInstanceId =
+        input.skipProjectEnablementFilter === true
+          ? undefined
+          : yield* serverSettings.getSettings.pipe(
+              Effect.map((settings) => settings.subagentModelSelection?.instanceId),
+              Effect.orElseSucceed(() => undefined),
+            );
+      const instanceId =
+        configuredSubagentInstanceId ??
+        input.target?.providerInstanceId ??
+        (input.target?.driverKind === undefined
+          ? input.parent.thread.modelSelection.instanceId
+          : undefined);
+      const resolved = resolveTarget({
+        ...input,
+        providers: withWorkspaceModels(input.providers, input.cwd),
+      });
+      if (instanceId === undefined) return yield* resolved;
+      const cwd = input.cwd;
+      return yield* resolved.pipe(
+        // The folder can offer options, such as its own agents, that the machine's models lack.
+        Effect.catchIf(
+          (error) => error.code === "invalid_request" && input.target?.options !== undefined,
+          (error) =>
+            cwd === undefined
+              ? Effect.fail(error)
+              : scanWorkspace(instanceId, cwd, { modelsOnly: true }).pipe(
+                  Effect.flatMap((providers) =>
+                    resolveTarget({ ...input, providers: withWorkspaceModels(providers, cwd) }),
+                  ),
                 ),
+        ),
+        Effect.catchIf(
+          (error) => error.code === "provider_unavailable" || error.code === "model_unavailable",
+          () =>
+            (input.cwd === undefined
+              ? providerRegistry.refreshInstance(instanceId)
+              : providerRegistry
+                  .refreshInstance(instanceId)
+                  .pipe(Effect.andThen(scanWorkspace(instanceId, input.cwd)))
+            ).pipe(
+              Effect.flatMap((providers) =>
+                resolveTarget({ ...input, providers: withWorkspaceModels(providers, cwd) }),
               ),
-      ),
-      Effect.catchIf(
-        (error) => error.code === "provider_unavailable" || error.code === "model_unavailable",
-        () =>
-          (input.cwd === undefined
-            ? providerRegistry.refreshInstance(instanceId)
-            : providerRegistry
-                .refreshInstance(instanceId)
-                .pipe(Effect.andThen(scanWorkspace(instanceId, input.cwd)))
-          ).pipe(
-            Effect.flatMap((providers) =>
-              resolveTarget({ ...input, providers: withWorkspaceModels(providers, input.cwd) }),
             ),
-          ),
-      ),
-    );
-  };
+        ),
+      );
+    },
+  );
 
   /**
    * The user's top starred model on this instance, else their top visible model. With every model
@@ -2222,12 +2235,26 @@ const make = Effect.gen(function* () {
     /** The model can leave the catalog after its command was accepted. Only for a retry that starts no run. */
     readonly skipAdvertisedModelCheck?: boolean;
   }): Effect.fn.Return<ResolvedTarget, OrchestratorMcpFailure> {
+    const serverConfig =
+      input.skipProjectEnablementFilter === true
+        ? undefined
+        : yield* serverSettings.getSettings.pipe(
+            Effect.mapError(() =>
+              failure("orchestration_error", "Unable to read server settings."),
+            ),
+          );
+    const configuredSubagentModel = serverConfig?.subagentModelSelection ?? null;
     const requestedInstanceId = input.target?.providerInstanceId;
     const requestedDriver = input.target?.driverKind;
     const orchestrationCapableInstanceIds = yield* loadOrchestrationCapableInstanceIds();
-    let instanceId = requestedInstanceId;
+    let instanceId =
+      configuredSubagentModel !== null ? configuredSubagentModel.instanceId : requestedInstanceId;
 
-    if (instanceId === undefined && requestedDriver !== undefined) {
+    if (
+      configuredSubagentModel === null &&
+      instanceId === undefined &&
+      requestedDriver !== undefined
+    ) {
       const candidates = input.providers.filter(
         (provider) =>
           provider.driver === requestedDriver &&
@@ -2279,7 +2306,11 @@ const make = Effect.gen(function* () {
         `Provider instance ${instanceId} is not registered.`,
       );
     }
-    if (requestedDriver !== undefined && provider.driver !== requestedDriver) {
+    if (
+      configuredSubagentModel === null &&
+      requestedDriver !== undefined &&
+      provider.driver !== requestedDriver
+    ) {
       return yield* failure(
         "invalid_request",
         `Provider instance ${instanceId} uses driver ${provider.driver}, not ${requestedDriver}.`,
@@ -2297,10 +2328,14 @@ const make = Effect.gen(function* () {
     }
 
     const inheritedSelection = input.parent.thread.modelSelection;
-    const requestedModel = input.target?.model;
+    const requestedModel =
+      configuredSubagentModel !== null ? configuredSubagentModel.model : input.target?.model;
     const antigravityTarget =
-      requestedModel === undefined ? undefined : antigravitySuffixedModel(provider, requestedModel);
+      configuredSubagentModel === null && requestedModel !== undefined
+        ? antigravitySuffixedModel(provider, requestedModel)
+        : undefined;
     const model =
+      configuredSubagentModel?.model ??
       antigravityTarget?.model ??
       requestedModel ??
       (instanceId === inheritedSelection.instanceId
@@ -2316,7 +2351,7 @@ const make = Effect.gen(function* () {
       );
     }
     const optionCatalogModel =
-      requestedModel === undefined
+      configuredSubagentModel !== null || requestedModel === undefined
         ? undefined
         : modelCatalogSwitchedByOptions(provider, model, input.target?.options);
     if (
@@ -2328,6 +2363,19 @@ const make = Effect.gen(function* () {
     }
     const advertised = advertisedModel(provider, model);
     const descriptors = (advertised ?? optionCatalogModel)?.capabilities?.optionDescriptors;
+    if (configuredSubagentModel !== null) {
+      const options = withoutAgentModePicks(
+        knownOptions(
+          withLegacyUltracodeEffort(descriptors, configuredSubagentModel.options),
+          descriptors,
+        ),
+        descriptors ?? [],
+      );
+      return {
+        modelSelection: { instanceId, model, ...(options === undefined ? {} : { options }) },
+        supportedRuntimeModes: provider.supportedRuntimeModes,
+      };
+    }
     const validatedOptions = validateModelOptions(
       provider,
       model,
@@ -2356,12 +2404,9 @@ const make = Effect.gen(function* () {
         withLegacyUltracodeEffort(descriptors, inheritedSelection.options),
         descriptors,
       );
-    } else if (input.skipProjectEnablementFilter !== true) {
-      const settings = yield* serverSettings.getSettings.pipe(
-        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
-      );
+    } else if (serverConfig !== undefined) {
       options = savedModelOptions(
-        resolveProjectSettings(settings, input.parent.thread.projectId).settings,
+        resolveProjectSettings(serverConfig, input.parent.thread.projectId).settings,
         provider,
         model,
       );
@@ -3506,7 +3551,18 @@ const make = Effect.gen(function* () {
         toScan.length > 0 ? yield* loadProviders : machineProviders,
         cwd,
       );
-      const inherited = parent?.thread.modelSelection;
+      const inherited = settings.subagentModelSelection ?? parent?.thread.modelSelection;
+      const inheritedDescriptors = providers
+        .find((provider) => provider.instanceId === inherited?.instanceId)
+        ?.models.find((model) => model.slug === inherited?.model)?.capabilities?.optionDescriptors;
+      const inheritedOptionsRaw = knownOptions(
+        withLegacyUltracodeEffort(inheritedDescriptors, inherited?.options),
+        inheritedDescriptors,
+      );
+      const inheritedOptions =
+        settings.subagentModelSelection !== null
+          ? (withoutAgentModePicks(inheritedOptionsRaw, inheritedDescriptors ?? []) ?? [])
+          : (inheritedOptionsRaw ?? []);
       const searchTerms = foldSearchText(input.search ?? "")
         .split(/\s+/)
         .filter(Boolean);
@@ -3514,14 +3570,7 @@ const make = Effect.gen(function* () {
         parentThreadId: parent?.thread.id ?? null,
         inheritedProviderInstanceId: inherited?.instanceId ?? null,
         inheritedModel: inherited?.model ?? null,
-        inheritedOptions:
-          knownOptions(
-            inherited?.options,
-            providers
-              .find((provider) => provider.instanceId === inherited?.instanceId)
-              ?.models.find((model) => model.slug === inherited?.model)?.capabilities
-              ?.optionDescriptors,
-          ) ?? [],
+        inheritedOptions,
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
         providers: providers.map((provider) => {
