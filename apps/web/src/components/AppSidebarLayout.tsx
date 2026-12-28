@@ -47,7 +47,8 @@ import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
 import { ThreadVoiceCompanionSheet } from "./voice/ThreadVoiceCompanionSheet";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
-import { isAppModalPage } from "./sidebar/mainAppLocation";
+import { getMainAppHref, isAppModalPage, isSidebarUtilityPage } from "./sidebar/mainAppLocation";
+import { toggleMultiChatView, useMultiChatStore } from "../multiChatStore";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
 import {
@@ -302,6 +303,27 @@ function registerThreadUndoCommands(
   };
 }
 
+function registerMultiChatShortcut(router: AnyRouter): () => void {
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.repeat || event.isComposing) return;
+    if (isKeybindingCaptureTarget(event) || isCommandPaletteOpen() || isTerminalFocused()) return;
+    const isMod = isMacPlatform(navigator.platform)
+      ? event.metaKey && !event.ctrlKey
+      : event.ctrlKey && !event.metaKey;
+    if (!isMod || !event.altKey || event.shiftKey || event.code !== "KeyG") return;
+    event.preventDefault();
+    event.stopPropagation();
+    const nextOpen = !useMultiChatStore.getState().open;
+    toggleMultiChatView();
+    const pathname = router.state.location.pathname;
+    if (nextOpen && (isAppModalPage(pathname) || isSidebarUtilityPage(pathname))) {
+      void router.navigate({ href: getMainAppHref() });
+    }
+  };
+  window.addEventListener("keydown", onKeyDown, true);
+  return () => window.removeEventListener("keydown", onKeyDown, true);
+}
+
 /** Keyboard and menu commands that live as long as the app shell. */
 function registerAppShellCommands(router: AnyRouter, shellElement: Element): () => void {
   // The provider mirrors the visibility it renders onto its wrapper, so the
@@ -314,6 +336,7 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
     registerNavigationHistoryCommands(router),
     registerWorkspaceFocusCommands(router),
     registerPullRequestsEscapeCommand(router),
+    registerMultiChatShortcut(router),
     registerMenuAction("open-settings", () => {
       if (!/^\/settings(\/|$)/.test(router.state.location.pathname))
         void router.navigate({ to: "/settings" });

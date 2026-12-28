@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { Columns3Icon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -23,6 +23,9 @@ import {
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
   projectScope: ReactNode;
+  multiChatOpen?: boolean | undefined;
+  multiChatShortcutLabel?: string | null | undefined;
+  onToggleMultiChat?: (() => void) | undefined;
   onNewThread: (event: ReactMouseEvent) => void;
   newThreadDisabled: boolean;
   newThreadShortcutLabel: string | null | undefined;
@@ -42,6 +45,9 @@ export interface SidebarThreadHeaderProps {
 export function SidebarThreadHeader({
   hasProjects,
   projectScope,
+  multiChatOpen = false,
+  multiChatShortcutLabel,
+  onToggleMultiChat,
   onNewThread,
   newThreadDisabled,
   newThreadShortcutLabel,
@@ -94,6 +100,21 @@ export function SidebarThreadHeader({
       </div>
       <div className="flex shrink-0 items-center">
         {hasProjects ? projectScope : null}
+        {onToggleMultiChat ? (
+          <SidebarHeaderIconButton
+            label={gt`Side-by-side chats`}
+            tooltip={
+              multiChatShortcutLabel
+                ? gt`Side-by-side chats (${{ shortcut: multiChatShortcutLabel }})`
+                : gt`Side-by-side chats`
+            }
+            active={multiChatOpen}
+            aria-pressed={multiChatOpen}
+            onClick={onToggleMultiChat}
+          >
+            <Columns3Icon />
+          </SidebarHeaderIconButton>
+        ) : null}
         <SidebarHeaderIconButton
           label={gt`New thread`}
           tooltip={
@@ -166,12 +187,14 @@ function SidebarSearchInput({
 export function SidebarHeaderIconButton({
   label,
   tooltip = label,
+  active,
   className,
   children,
   ...rest
 }: {
   label: string;
   tooltip?: ReactNode;
+  active?: boolean | undefined;
   className?: string | undefined;
   children?: ReactNode;
 } & Omit<
@@ -184,6 +207,7 @@ export function SidebarHeaderIconButton({
         <SidebarMenuButton
           size="icon"
           type="button"
+          {...(active === undefined ? {} : { isActive: active })}
           aria-label={label}
           {...rest}
           className={cn("relative size-7 shrink-0 not-pointer-fine:overflow-visible", className)}

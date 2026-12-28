@@ -146,9 +146,13 @@ export function getAppModalReturnThreadTarget() {
   return appModalReturnLocations.at(-1)?.threadTarget ?? null;
 }
 
+export function getMainAppHref(): string {
+  return mainAppHref ?? "/";
+}
+
 export function useNavigateToMainApp() {
   const navigate = useNavigate();
-  return () => navigate({ href: mainAppHref ?? "/" });
+  return () => navigate({ href: getMainAppHref() });
 }
 
 /** Leaves Settings or Usage for the page that opened it. */

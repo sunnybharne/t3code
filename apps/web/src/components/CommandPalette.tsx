@@ -69,6 +69,7 @@ import {
   GiftIcon,
   CheckIcon,
   ChevronRightIcon,
+  Columns3Icon,
   CornerLeftUpIcon,
   FileSearchIcon,
   FolderGit2Icon,
@@ -91,6 +92,8 @@ import {
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
 import { voiceCompanionController } from "../speech/voiceCompanion";
+import { toggleMultiChatView, useMultiChatStore } from "../multiChatStore";
+import { getMainAppHref, isAppModalPage, isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
@@ -570,6 +573,7 @@ function OpenCommandPaletteDialog(props: {
   const canUseVoiceCompanion = useAtomValue(
     threadEnvironment.askVoiceCompanion.permissionAtom(activeThread?.environmentId ?? null),
   );
+  const multiChatOpen = useMultiChatStore((state) => state.open);
   const activeThreadReferenceCopyTarget = useActiveCopyReferenceTarget({
     panelRef: referencePanelRef,
     fallbackEnvironmentId: pathname === "/issues" ? issuesPanelEnvironmentId : null,
@@ -2103,6 +2107,35 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push({
+    kind: "action",
+    value: "action:multi-chat-toggle",
+    searchTerms: [
+      "side by side",
+      "multi",
+      "chats",
+      "grid",
+      "columns",
+      "split",
+      "all chats",
+      "working",
+      "completed",
+      "done",
+      "glance",
+      "overview",
+    ],
+    title: multiChatOpen ? gt`Exit side-by-side chats` : gt`Open side-by-side chats`,
+    description: gt`View working and completed chats side by side at once`,
+    icon: <Columns3Icon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      const nextOpen = !useMultiChatStore.getState().open;
+      toggleMultiChatView();
+      if (nextOpen && (isAppModalPage(pathname) || isSidebarUtilityPage(pathname))) {
+        await navigate({ href: getMainAppHref() });
+      }
+    },
+  });
 
   actionItems.push({
     kind: "action",

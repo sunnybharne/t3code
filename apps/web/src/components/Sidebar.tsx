@@ -273,7 +273,9 @@ import {
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
-import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
+import { getMainAppHref, isAppModalPage, isSidebarUtilityPage } from "./sidebar/mainAppLocation";
+import { closeMultiChatView, toggleMultiChatView, useMultiChatStore } from "../multiChatStore";
+import { multiChatToggleShortcutLabel } from "./chat/MultiChatWorkspace";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
@@ -1133,6 +1135,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const projectGroupsRef = useRef(projectGroups);
   const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
   const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
+  const multiChatOpen = useMultiChatStore((state) => state.open);
   const allProjectSnapshotsReady = useAllEnvironmentProjectSnapshotsReady();
   const allProjectConfigsReady = useAtomValue(environmentProjects.projectConfigsReadyAtom);
   // Hold dropped rows until server placement is confirmed; block another pickup from replacing the hold.
@@ -1711,6 +1714,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   })();
 
   const navigateToThread = (threadRef: ScopedThreadRef, state?: HistoryState) => {
+    closeMultiChatView();
     if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) {
       clearSelection();
     }
@@ -1725,6 +1729,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   const navigateToDraft = (draftId: DraftId, state?: HistoryState) => {
+    closeMultiChatView();
     clearSelection();
     if (isMobile) {
       setOpenMobile(false);
@@ -1863,6 +1868,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   const readOpensPullRequestsInRightPanel = useStableCallback(() => routeThreadRef !== null);
+  const handleToggleMultiChat = useStableCallback(() => {
+    if (isMobile) setOpenMobile(false);
+    const nextOpen = !useMultiChatStore.getState().open;
+    toggleMultiChatView();
+    const pathname = router.state.location.pathname;
+    if (nextOpen && (isAppModalPage(pathname) || isSidebarUtilityPage(pathname))) {
+      void router.navigate({ href: getMainAppHref() });
+    }
+  });
   const handleThreadClick = (event: ReactMouseEvent, threadRef: ScopedThreadRef) => {
     if (isSidebarNestedLinkClick(event.target)) return;
     const isMac = isMacPlatform(navigator.platform);
@@ -3816,6 +3830,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           >
             <SidebarThreadHeader
               hasProjects={projects.length > 0 || excludedIds.length > 0}
+              multiChatOpen={multiChatOpen}
+              multiChatShortcutLabel={multiChatToggleShortcutLabel()}
+              onToggleMultiChat={handleToggleMultiChat}
               projectScope={
                 <SidebarProjectScopeMenu
                   triggerRef={projectScopeTriggerRef}

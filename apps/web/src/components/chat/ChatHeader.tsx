@@ -15,7 +15,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, Columns3Icon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -49,9 +49,13 @@ import {
 } from "../WorkspaceBreadcrumb";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
+import { useOwnerWindow } from "~/lib/ownerWindow";
+import { toggleMultiChatView, useMultiChatStore } from "~/multiChatStore";
 import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
+import { Button } from "../ui/button";
 import { GuestShareIndicator } from "./GuestShareControls";
+import { multiChatToggleShortcutLabel } from "./MultiChatWorkspace";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ThreadVoiceCompanionButton } from "../voice/ThreadVoiceCompanionSheet";
 
@@ -110,6 +114,9 @@ export const ChatHeader = memo(function ChatHeader({
 }: ChatHeaderProps) {
   const gt = useGT();
   const m = useMessages();
+  const isMainWindow = useOwnerWindow() === window;
+  const multiChatOpen = useMultiChatStore((state) => state.open);
+  const multiChatShortcutLabel = multiChatToggleShortcutLabel();
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const iconFallbacks = useProjectIconFallbacks(activeProject, projectGroupingSettings);
@@ -490,6 +497,26 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {isMainWindow ? (
+        <div className="flex shrink-0 items-center [-webkit-app-region:no-drag]">
+          <SharedTooltipTrigger
+            render={
+              <Button
+                type="button"
+                size="icon-xs"
+                variant={multiChatOpen ? "secondary" : "ghost"}
+                aria-label={gt`Side-by-side chats`}
+                aria-pressed={multiChatOpen}
+                onClick={toggleMultiChatView}
+              />
+            }
+            label={gt`Side-by-side chats (${{ shortcut: multiChatShortcutLabel }})`}
+            side="bottom"
+          >
+            <Columns3Icon className="size-3.5" />
+          </SharedTooltipTrigger>
+        </div>
+      ) : null}
       {isServerThread ? (
         <ThreadVoiceCompanionButton
           environmentId={activeThreadEnvironmentId}
