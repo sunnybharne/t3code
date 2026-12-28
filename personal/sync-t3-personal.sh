@@ -58,8 +58,16 @@ if [[ "$OLD_LOCK_HASH" != "$NEW_LOCK_HASH" || ! -d "$REPO_DIR/node_modules" ]]; 
   vp i
 fi
 
-echo "Running targeted notification, usage limits, and system load tests..."
-(cd "$REPO_DIR/apps/web" && vp test run src/components/ThreadNotificationCoordinator.badge.browser.test.ts src/components/chat/ThreadDetailsWeeklyLimitsCard.test.ts src/components/chat/ThreadDetailsSystemLoadCard.test.ts --browser.headless)
+WIN_TEST_RUNNER="/Users/sunnybharne/code/sunnybharne-youtube/scripts/run-tests-on-windows.py"
+echo "Running targeted notification, usage limits, and system load tests on Windows (tuf-asus)..."
+WIN_TEST_CMD='set "PATH=%LOCALAPPDATA%\vite-plus\bin;%PATH%"'
+if [[ "$OLD_LOCK_HASH" != "$NEW_LOCK_HASH" ]]; then
+  WIN_TEST_CMD="$WIN_TEST_CMD && vp i"
+else
+  WIN_TEST_CMD="$WIN_TEST_CMD && (if not exist node_modules (vp i) else (ver >nul))"
+fi
+WIN_TEST_CMD="$WIN_TEST_CMD && cd /d apps\\web && vp test run src/components/ThreadNotificationCoordinator.badge.browser.test.ts src/components/chat/ThreadDetailsWeeklyLimitsCard.test.ts src/components/chat/ThreadDetailsSystemLoadCard.test.ts --browser.headless"
+python3.12 "$WIN_TEST_RUNNER" --repo "$REPO_DIR" --skip-install --cmd "$WIN_TEST_CMD"
 
 mkdir -p "$STAGE_DIR"
 BUILD_STAGE_DIR="$(mktemp -d "$STAGE_DIR/.staging.XXXXXX")"
