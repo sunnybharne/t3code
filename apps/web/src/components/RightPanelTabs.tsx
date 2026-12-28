@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { mSource, msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
+  preloadPaplibaWorkbenchPanel,
   preloadPullRequestDetailPanel,
   preloadRightPanelSurface,
   preloadThreadPullRequestsPanel,
@@ -181,6 +182,8 @@ export interface RightPanelTabsProps {
   onAddDevice: () => void;
   /** Absent where subagents are not offered (e.g. non-thread pages). */
   onAddSubagents?: (() => void) | undefined;
+  /** Absent where Papliba Workbench is not offered (e.g. non-thread pages). */
+  onAddWorkbench?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
@@ -192,6 +195,7 @@ export interface RightPanelTabsProps {
   deviceAvailable: boolean;
   subagentsAvailable?: boolean;
   subagentsStatus?: "approval" | "user_input" | "running" | null | undefined;
+  workbenchAvailable?: boolean;
   sideChatAvailable?: boolean;
   /** Overrides the default reason while side chats are available but cannot start. */
   sideChatDisabledReason?: string | null;
@@ -376,6 +380,8 @@ function RightPanelEmptyState(props: {
   onAddDevice: () => void;
   /** Absent where subagents are not offered. */
   onAddSubagents?: (() => void) | undefined;
+  /** Absent where Papliba Workbench is not offered. */
+  onAddWorkbench?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
   browserAvailable: boolean;
@@ -386,6 +392,7 @@ function RightPanelEmptyState(props: {
   pullRequestsAvailable: boolean;
   deviceAvailable: boolean;
   subagentsAvailable: boolean;
+  workbenchAvailable: boolean;
   sideChatAvailable: boolean;
   sideChatDisabledReason: string | null;
 }) {
@@ -463,6 +470,19 @@ function RightPanelEmptyState(props: {
             available: props.subagentsAvailable,
             disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.subagents),
             onClick: props.onAddSubagents,
+          },
+        ]
+      : []),
+    ...(props.onAddWorkbench
+      ? [
+          {
+            label: msg("Papliba Workbench"),
+            icon: WorkflowIcon,
+            shortcut: "W",
+            available: props.workbenchAvailable,
+            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
+            onPreload: preloadPaplibaWorkbenchPanel,
+            onClick: props.onAddWorkbench,
           },
         ]
       : []),
@@ -680,6 +700,8 @@ function surfaceTitle(
       return resolve(msg("Linked items"));
     case "subagents":
       return resolve(msg("Subagents"));
+    case "workbench":
+      return resolve(msg("Papliba Workbench"));
     case "issue":
       // A git host numbers its issues; a tracker with keys of its own, such as Linear, names them.
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
@@ -804,6 +826,7 @@ function SurfaceIcon({
     case "linked-thread":
       return <MessagesSquare className="size-3 shrink-0" />;
     case "workflow-run":
+    case "workbench":
       return <WorkflowIcon className="size-3 shrink-0" />;
     case "device":
       return surface.target?.platform === "ios" ? (
@@ -1438,6 +1461,19 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           },
         ]
       : []),
+    ...(props.onAddWorkbench
+      ? [
+          {
+            label: msg("Papliba Workbench"),
+            icon: WorkflowIcon,
+            shortcut: "W",
+            available: props.workbenchAvailable === true,
+            disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
+            onPreload: preloadPaplibaWorkbenchPanel,
+            onClick: props.onAddWorkbench,
+          },
+        ]
+      : []),
     ...(props.onAddSideChat
       ? [
           {
@@ -1997,6 +2033,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
             onAddSubagents={props.onAddSubagents}
+            onAddWorkbench={props.onAddWorkbench}
             onAddSideChat={props.onAddSideChat}
             browserAvailable={props.browserAvailable}
             terminalAvailable={props.terminalAvailable}
@@ -2006,6 +2043,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             pullRequestsAvailable={props.pullRequestsAvailable}
             deviceAvailable={props.deviceAvailable}
             subagentsAvailable={props.subagentsAvailable === true}
+            workbenchAvailable={props.workbenchAvailable === true}
             sideChatAvailable={props.sideChatAvailable === true}
             sideChatDisabledReason={props.sideChatDisabledReason ?? null}
           />

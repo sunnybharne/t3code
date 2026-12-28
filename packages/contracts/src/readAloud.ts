@@ -21,6 +21,12 @@ export const READ_ALOUD_LABELS = {
   elevenlabs: "ElevenLabs",
 } as const;
 
+export const AutoSpeakOnCompleteMode = Schema.Literals(["off", "briefing", "full"]);
+export type AutoSpeakOnCompleteMode = typeof AutoSpeakOnCompleteMode.Type;
+
+export const AutoSpeakScope = Schema.Literals(["all", "background", "active"]);
+export type AutoSpeakScope = typeof AutoSpeakScope.Type;
+
 export const ReadAloudSettings = Schema.Struct({
   provider: Schema.Literals([
     "off",
@@ -47,6 +53,11 @@ export const ReadAloudSettings = Schema.Struct({
   language: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(16)),
   skipCodeBlocks: Schema.Boolean,
   backgroundPlayback: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  autoSpeakOnComplete: AutoSpeakOnCompleteMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed("off" as const)),
+  ),
+  autoSpeakScope: AutoSpeakScope.pipe(Schema.withDecodingDefault(Effect.succeed("all" as const))),
+  autoSpeakAlerts: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
 export type ReadAloudSettings = typeof ReadAloudSettings.Type;
 /** The speeds clients offer, within the settings' range. */
@@ -60,6 +71,9 @@ export const DEFAULT_READ_ALOUD_SETTINGS: ReadAloudSettings = {
   language: "auto",
   skipCodeBlocks: true,
   backgroundPlayback: true,
+  autoSpeakOnComplete: "off",
+  autoSpeakScope: "all",
+  autoSpeakAlerts: true,
 };
 export const ReadAloudPreference = ReadAloudSettings.pipe(
   Schema.withDecodingDefault(Effect.succeed(DEFAULT_READ_ALOUD_SETTINGS)),

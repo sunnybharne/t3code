@@ -90,7 +90,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
-import { toggleVoiceCommanderDock } from "../voiceCommanderStore";
+import { voiceCompanionController } from "../speech/voiceCompanion";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
 import { previewBridge } from "./preview/previewBridge";
@@ -566,6 +566,9 @@ function OpenCommandPaletteDialog(props: {
   );
   const canShareActiveThreadWithGuest = useAtomValue(
     canShareWithGuestAtom(activeThread?.environmentId ?? ("" as EnvironmentId)),
+  );
+  const canUseVoiceCompanion = useAtomValue(
+    threadEnvironment.askVoiceCompanion.permissionAtom(activeThread?.environmentId ?? null),
   );
   const activeThreadReferenceCopyTarget = useActiveCopyReferenceTarget({
     panelRef: referencePanelRef,
@@ -2054,46 +2057,77 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  actionItems.push({
-    kind: "action",
-    value: "action:papliba-workbench",
-    searchTerms: [
-      "papliba",
-      "workbench",
-      "workflow",
-      "workflows",
-      "dag",
-      "yaml",
-      "swimlane",
-      "pipeline",
-      "agent",
-    ],
-    title: gt`Open Papliba Workbench`,
-    icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
-    run: async () => {
-      await navigate({ to: "/workbench" });
-    },
-  });
+  if (activeThread !== null) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:papliba-workbench",
+      searchTerms: [
+        "papliba",
+        "workbench",
+        "workflow",
+        "workflows",
+        "dag",
+        "yaml",
+        "swimlane",
+        "pipeline",
+        "agent",
+        "panel",
+      ],
+      title: gt`Open Papliba Workbench`,
+      icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "workbench");
+      },
+    });
+  }
 
-  actionItems.push({
-    kind: "action",
-    value: "action:voice-commander",
-    searchTerms: [
-      "voice",
-      "commander",
-      "antigravity",
-      "talk",
-      "speak",
-      "audio",
-      "microphone",
-      "live",
-    ],
-    title: gt`Toggle Voice Commander`,
-    icon: <AudioLinesIcon className={ITEM_ICON_CLASS} />,
-    run: async () => {
-      toggleVoiceCommanderDock();
-    },
-  });
+  if (activeThread !== null && canUseVoiceCompanion) {
+    actionItems.push({
+      kind: "action",
+      value: "action:voice-companion-open",
+      searchTerms: [
+        "voice",
+        "companion",
+        "briefing",
+        "update",
+        "summary",
+        "talk",
+        "speak",
+        "ask",
+        "audio",
+      ],
+      title: gt`Open Voice Companion for current chat`,
+      description: gt`Hear the latest update and ask follow-up questions by voice or text`,
+      icon: <AudioLinesIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        voiceCompanionController.open(
+          scopeThreadRef(activeThread.environmentId, activeThread.id),
+          activeThread.title,
+          {
+            autoBrief: true,
+            latestRunId: activeThread.latestRun?.runId ?? null,
+            latestStatus: activeThread.latestRun?.status ?? null,
+          },
+        );
+      },
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:voice-companion-brief",
+      searchTerms: ["voice", "brief", "quick update", "speak", "status", "summary", "done"],
+      title: gt`Speak quick update for current chat`,
+      description: gt`Ask the Voice Companion AI what was done and what was not done`,
+      icon: <AudioLinesIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        await voiceCompanionController.requestBriefing(
+          scopeThreadRef(activeThread.environmentId, activeThread.id),
+          activeThread.title,
+          { speak: true },
+        );
+      },
+    });
+  }
 
   actionItems.push({
     kind: "action",

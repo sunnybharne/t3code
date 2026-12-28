@@ -1,11 +1,20 @@
 import { READ_ALOUD_SPEEDS } from "@t3tools/contracts/readAloud";
+import { isVoiceCompanionPlaybackId } from "@t3tools/client-runtime/voice-companion";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useGT } from "gt-react";
-import { ArrowDownIcon, ArrowUpIcon, PauseIcon, PlayIcon, SquareIcon } from "lucide-react";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  HeadphonesIcon,
+  PauseIcon,
+  PlayIcon,
+  SquareIcon,
+} from "lucide-react";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { updateClientSettings, useClientSettings } from "../../hooks/useSettings";
 import { readAloudController } from "../../speech/readAloud";
+import { voiceCompanionController } from "../../speech/voiceCompanion";
 import {
   readAloudAway,
   returnToReadAloud,
@@ -27,10 +36,15 @@ export function ReadAloudBar() {
     readAloudController.subscribe,
     readAloudController.getSnapshot,
   );
+  const companion = useSyncExternalStore(
+    voiceCompanionController.subscribe,
+    voiceCompanionController.getSnapshot,
+  );
   const away = useSyncExternalStore(subscribeReadAloudAway, readAloudAway);
   const settings = useClientSettings((value) => value.readAloud);
   const shown =
     state.status === "loading" || state.status === "playing" || state.status === "paused";
+  const isCompanion = isVoiceCompanionPlaybackId(state.id);
   const [level, setLevel] = useState(0);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Follows the playing audio's loudness, which only the player reports.
   useEffect(() => (shown ? readAloudController.subscribeLevel(setLevel) : undefined), [shown]);
@@ -65,15 +79,42 @@ export function ReadAloudBar() {
             </BarButton>
             {/* Trimmed to its capitals, so centering lines the letters up with the icon, not the line box. */}
             <span className="min-w-0 truncate py-1 font-medium [text-box:trim-both_cap_alphabetic]">
-              {state.status === "loading"
-                ? gt`Preparing to read`
-                : paused
-                  ? gt`Paused`
-                  : gt`Reading aloud`}
+              {isCompanion && companion.speakingLabel
+                ? state.status === "loading"
+                  ? gt`Preparing update: ${{ label: companion.speakingLabel }}`
+                  : paused
+                    ? gt`Paused: ${{ label: companion.speakingLabel }}`
+                    : gt`Voice Companion: ${{ label: companion.speakingLabel }}`
+                : state.status === "loading"
+                  ? gt`Preparing to read`
+                  : paused
+                    ? gt`Paused`
+                    : gt`Reading aloud`}
             </span>
           </ComposerBanner.Content>
           <ComposerBanner.Actions className="flex-nowrap">
-            {away ? (
+            {isCompanion && companion.speakingThreadRef ? (
+              <Badge
+                variant="info"
+                size="control"
+                render={
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!companion.speakingThreadRef) return;
+                      voiceCompanionController.open(
+                        companion.speakingThreadRef,
+                        companion.speakingLabel ?? "",
+                        { autoBrief: false },
+                      );
+                    }}
+                  />
+                }
+              >
+                <HeadphonesIcon />
+                {gt`Ask follow-up`}
+              </Badge>
+            ) : away ? (
               <Badge
                 variant="info"
                 size="control"

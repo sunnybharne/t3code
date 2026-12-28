@@ -849,6 +849,20 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
           },
         ]
       : []),
+    ...(canOperate
+      ? [
+          {
+            id: "thread-voice-companion",
+            title: m(msg("Voice Companion")),
+            icon: "headphones",
+            onPress: () =>
+              navigation.push("ThreadVoiceCompanion", {
+                ...threadRef,
+                ...(shell?.title ? { threadTitle: shell.title } : {}),
+              }),
+          },
+        ]
+      : []),
     ...(canMoveWorkspace
       ? [
           {

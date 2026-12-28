@@ -4,6 +4,7 @@ import {
   SquareMenuIcon,
   Maximize2Icon,
   Minimize2Icon,
+  WorkflowIcon,
 } from "lucide-react";
 import { useGT } from "gt-react";
 import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
@@ -25,10 +26,14 @@ const THREAD_PANEL_HEADER_INSET_PX = 12;
 export interface PanelLayoutControlsProps {
   showThreadPanelControl?: boolean;
   showTerminalControl?: boolean;
+  showWorkbenchControl?: boolean;
   showRightPanelControl?: boolean;
   terminalAvailable: boolean;
   terminalOpen: boolean;
   terminalShortcutLabel: string | null;
+  workbenchAvailable?: boolean;
+  workbenchOpen?: boolean;
+  workbenchShortcutLabel?: string | null;
   threadPanelOpen: boolean;
   threadPanelPresentation: ThreadPanelPresentation;
   threadPanelPopoverHandle?: ReturnType<typeof PopoverCreateHandle>;
@@ -38,6 +43,7 @@ export interface PanelLayoutControlsProps {
   rightPanelShortcutLabel: string | null;
   rightPanelUnavailableLabel?: string;
   onToggleTerminal: () => void;
+  onToggleWorkbench?: (() => void) | undefined;
   onToggleThreadPanel: () => void;
   onToggleRightPanel: () => void;
 }
@@ -45,10 +51,14 @@ export interface PanelLayoutControlsProps {
 export const PanelLayoutControls = memo(function PanelLayoutControls({
   showThreadPanelControl = true,
   showTerminalControl = true,
+  showWorkbenchControl = true,
   showRightPanelControl = true,
   terminalAvailable,
   terminalOpen,
   terminalShortcutLabel,
+  workbenchAvailable = false,
+  workbenchOpen = false,
+  workbenchShortcutLabel = null,
   threadPanelOpen,
   threadPanelPresentation,
   threadPanelPopoverHandle,
@@ -58,6 +68,7 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
   rightPanelShortcutLabel,
   rightPanelUnavailableLabel,
   onToggleTerminal,
+  onToggleWorkbench,
   onToggleThreadPanel,
   onToggleRightPanel,
 }: PanelLayoutControlsProps) {
@@ -124,6 +135,30 @@ export const PanelLayoutControls = memo(function PanelLayoutControls({
             disabled={!terminalAvailable}
           >
             <PanelBottomIcon className="size-4" />
+          </Toggle>
+        </SharedTooltipTrigger>
+      ) : null}
+      {showWorkbenchControl && onToggleWorkbench ? (
+        <SharedTooltipTrigger
+          render={<span className="flex shrink-0" />}
+          label={
+            workbenchShortcutLabel
+              ? `${gt`Papliba Workbench`} (${workbenchShortcutLabel})`
+              : gt`Papliba Workbench`
+          }
+          side="bottom"
+        >
+          <Toggle
+            className="shrink-0 [-webkit-app-region:no-drag]"
+            pressed={workbenchOpen}
+            onPressedChange={onToggleWorkbench}
+            aria-label={gt`Papliba Workbench`}
+            data-workbench-panel-toggle
+            variant="ghost"
+            size="sm"
+            disabled={!workbenchAvailable}
+          >
+            <WorkflowIcon className="size-4" />
           </Toggle>
         </SharedTooltipTrigger>
       ) : null}
@@ -218,7 +253,12 @@ export function ThreadPanelHeaderControl(props: PanelLayoutControlsProps) {
       )}
       data-workspace-titlebar-controls
     >
-      <PanelLayoutControls {...props} showTerminalControl={false} showRightPanelControl={false} />
+      <PanelLayoutControls
+        {...props}
+        showTerminalControl={false}
+        showWorkbenchControl={false}
+        showRightPanelControl={false}
+      />
     </div>
   );
 }

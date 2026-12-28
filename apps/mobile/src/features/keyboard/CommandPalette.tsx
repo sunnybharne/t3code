@@ -322,6 +322,9 @@ export function CommandPalette(props: {
     triageEnvironmentId !== null &&
     serverConfigs.get(triageEnvironmentId)?.environment.capabilities.triage === true;
   const canShareWithGuest = useCanShareWithGuest(activeThreadRef?.environmentId ?? null);
+  const canUseVoiceCompanion = useAtomValue(
+    threadEnvironment.askVoiceCompanion.permissionAtom(activeThreadRef?.environmentId ?? null),
+  );
   const canMoveThreads = useCanMoveThreads(activeThreadRef?.environmentId ?? null);
   const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
   const contentMatchByKey = useMemo(
@@ -506,6 +509,19 @@ export function CommandPalette(props: {
           run: () => navigation.navigate("ThreadGuestShare", activeThreadRef),
         });
       }
+      if (canUseVoiceCompanion && activeThread != null) {
+        actions.push({
+          key: "voiceCompanion",
+          kind: "action",
+          title: gt`Voice Companion`,
+          searchTerms: ["voice", "companion", "briefing", "update", "summary", "talk", "ask"],
+          run: () =>
+            navigation.navigate("ThreadVoiceCompanion", {
+              ...activeThreadRef,
+              threadTitle: activeThread.title,
+            }),
+        });
+      }
       if (
         canMoveWorkspace &&
         activeThread != null &&
@@ -607,6 +623,7 @@ export function CommandPalette(props: {
     environments.length,
     canTriage,
     canShareWithGuest,
+    canUseVoiceCompanion,
     canMoveThreads,
     canMoveWorkspace,
     navigation,

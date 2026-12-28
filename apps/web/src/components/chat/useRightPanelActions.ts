@@ -186,6 +186,11 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     useRightPanelStore.getState().open(activeThreadRef, "subagents");
   };
   const addSubagentsSurfaceStable = useStableCallback(addSubagentsSurface);
+  const addWorkbenchSurface = () => {
+    if (!activeThreadRef) return;
+    useRightPanelStore.getState().open(activeThreadRef, "workbench");
+  };
+  const addWorkbenchSurfaceStable = useStableCallback(addWorkbenchSurface);
   const addDeviceSurface = () => {
     if (!activeThreadRef) return;
     if (needsDeviceSetup(readLoadedDeviceState(activeThreadRef.environmentId), serverSettings)) {
@@ -281,6 +286,16 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     focusActivePanelTerminal(activeThreadRef);
   };
   const toggleRightPanelStable = useStableCallback(toggleRightPanel);
+  const toggleWorkbenchPanel = () => {
+    if (!activeThreadRef) return;
+    const isWorkbenchActive = rightPanelOpen && activeRightPanelSurface?.kind === "workbench";
+    if (isWorkbenchActive) {
+      closePreviewPanel();
+      return;
+    }
+    useRightPanelStore.getState().open(activeThreadRef, "workbench");
+  };
+  const toggleWorkbenchPanelStable = useStableCallback(toggleWorkbenchPanel);
   const toggleThreadPanel = () => {
     if (!activeThreadRef) return;
     const store = useRightPanelStore.getState();
@@ -375,6 +390,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     addPullRequestSurfaceStable,
     addPullRequestsSurfaceStable,
     addSubagentsSurfaceStable,
+    addWorkbenchSurfaceStable,
     closePreviewPanelStable,
     copyRightPanelFilePathStable,
     createBrowserSurface,
@@ -389,5 +405,6 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     toggleRightPanelMaximizedStable,
     toggleRightPanelStable,
     toggleThreadPanelStable,
+    toggleWorkbenchPanelStable,
   };
 }

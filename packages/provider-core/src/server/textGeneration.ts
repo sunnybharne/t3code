@@ -121,10 +121,27 @@ export interface TranscriptionPostProcessingResult {
   transcription: string;
 }
 
+export interface VoiceCompanionReplyGenerationInput {
+  cwd: string;
+  prompt: string;
+  modelSelection: ModelSelection;
+  projectId?: ProjectId | null | undefined;
+  responseTimeout?: `${number} ${Duration.Unit}` | undefined;
+}
+
+export interface VoiceCompanionReplyGenerationResult {
+  answer: string;
+  spokenText: string;
+}
+
 export interface ProviderTextGeneration {
   readonly generateTranscriptionPostProcessing: (
     input: TranscriptionPostProcessingInput,
   ) => Effect.Effect<TranscriptionPostProcessingResult, TextGenerationError>;
+
+  readonly generateVoiceCompanionReply: (
+    input: VoiceCompanionReplyGenerationInput,
+  ) => Effect.Effect<VoiceCompanionReplyGenerationResult, TextGenerationError>;
 
   readonly generateCommitMessage: (
     input: CommitMessageGenerationInput,

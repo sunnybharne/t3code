@@ -28,6 +28,7 @@ import {
   investigationUnsupported,
   timeoutResponse,
   TranscriptionPostProcessingOutput,
+  VoiceCompanionReplyOutput,
 } from "@t3tools/provider-core/server/textGenerationOperations";
 import {
   buildBranchNamePrompt,
@@ -398,6 +399,20 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
         modelSelection: input.modelSelection,
       });
     });
+  const generateVoiceCompanionReply: ProviderTextGeneration["generateVoiceCompanionReply"] =
+    Effect.fn("MuseTextGeneration.generateVoiceCompanionReply")(function* (input) {
+      return yield* runMuseJson({
+        operation: "generateVoiceCompanionReply",
+        prompt: input.prompt,
+        outputSchema: VoiceCompanionReplyOutput,
+        modelSelection: input.modelSelection,
+      }).pipe(
+        timeoutResponse({
+          operation: "generateVoiceCompanionReply",
+          responseTimeout: input.responseTimeout,
+        }),
+      );
+    });
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = () =>
     Effect.fail(investigationUnsupported("generateReviewGuide", "Muse Code"));
   return {
@@ -407,5 +422,6 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
+    generateVoiceCompanionReply,
   } satisfies ProviderTextGeneration;
 });

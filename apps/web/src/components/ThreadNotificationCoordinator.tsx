@@ -59,6 +59,7 @@ import {
 import { useUiStateStore } from "../uiStateStore";
 import { environmentProjects } from "../state/projects";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
+import { voiceCompanionController } from "../speech/voiceCompanion";
 
 interface NotificationState extends ThreadNotificationObservation {
   readonly raw: OrchestrationV2ThreadShell;
@@ -287,8 +288,23 @@ export function startThreadNotifications(
         .has(threadKey({ environmentId, threadId: thread.id }))
     )
       return;
-    const { notificationMode, inAppNotificationsEnabled, notificationsOnlyWhenNeeded } =
+    const { notificationMode, inAppNotificationsEnabled, notificationsOnlyWhenNeeded, readAloud } =
       getClientSettings();
+    const threadRef = { environmentId, threadId: thread.id };
+    if (readAloud.autoSpeakOnComplete !== "off") {
+      const isActiveThread =
+        (document.visibilityState === "visible" && isOnScreen(environmentId, thread)) ||
+        isThreadPopoutFocused(threadRef);
+      voiceCompanionController.enqueueAutoSpeak({
+        environmentId,
+        threadId: thread.id,
+        threadTitle: thread.title,
+        runId: thread.latestRun?.runId ?? null,
+        status,
+        kind,
+        isActiveThread,
+      });
+    }
     // Only when needed quiets sounds and system notifications for finished turns; toasts are their own setting.
     const mode =
       kind === "completion" &&
@@ -312,7 +328,6 @@ export function startThreadNotifications(
         hasNotificationSound(getClientSettings().notificationMode),
       );
     }
-    const threadRef = { environmentId, threadId: thread.id };
     // A thread watched in its own focused window needs no toast or OS notification.
     if (isThreadPopoutFocused(threadRef)) return;
     const openThread = () =>
@@ -570,9 +585,13 @@ export function startThreadNotifications(
   };
 
   const syncEnvironments = () => {
-    const { notificationMode, inAppNotificationsEnabled } = getClientSettings();
-    const enabled = notificationMode !== "off" || inAppNotificationsEnabled;
+    const { notificationMode, inAppNotificationsEnabled, readAloud } = getClientSettings();
+    const enabled =
+      notificationMode !== "off" ||
+      inAppNotificationsEnabled ||
+      readAloud.autoSpeakOnComplete !== "off";
     if (!inAppNotificationsEnabled) closeToasts(() => true);
+    if (readAloud.autoSpeakOnComplete === "off") voiceCompanionController.clearAutoSpeakQueue();
     const environmentIds = enabled ? registry.get(environmentSummaries.environmentIdsAtom) : [];
     const activeIds = new Set(environmentIds);
     for (const [environmentId, entry] of watched) {
@@ -592,11 +611,14 @@ export function startThreadNotifications(
 
   // Listeners that only exist for some notification modes, rebuilt when the mode changes.
   let appliedMode: ClientSettings["notificationMode"] | null = null;
+  let appliedAutoSpeak: ClientSettings["readAloud"]["autoSpeakOnComplete"] | null = null;
   let stopModeListeners = () => {};
   const applyMode = () => {
-    const nextMode = getClientSettings().notificationMode;
-    if (nextMode === appliedMode) return;
+    const { notificationMode: nextMode, readAloud } = getClientSettings();
+    const nextAutoSpeak = readAloud.autoSpeakOnComplete;
+    if (nextMode === appliedMode && nextAutoSpeak === appliedAutoSpeak) return;
     appliedMode = nextMode;
+    appliedAutoSpeak = nextAutoSpeak;
     stopModeListeners();
     clearPending();
     const stops: Array<() => void> = [];
@@ -609,7 +631,7 @@ export function startThreadNotifications(
         clearPending();
       });
     }
-    if (hasNotificationSound(nextMode)) {
+    if (hasNotificationSound(nextMode) || nextAutoSpeak !== "off") {
       // Electron's default autoplay policy needs no gesture, unlike browsers.
       if (window.desktopBridge) unlockNotificationAudio();
       document.addEventListener("pointerdown", unlockNotificationAudio);

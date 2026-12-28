@@ -19,6 +19,29 @@ export function resolvePaplibaWorkbenchEmbedMode(input: {
   return "browser-only";
 }
 
+export function buildPaplibaWorkbenchEmbedUrl(input: {
+  readonly baseUrl: string | null;
+  readonly threadId?: string | null | undefined;
+  readonly host?: string | undefined;
+}): string | null {
+  if (!input.baseUrl || !isLoopbackPaplibaWorkbenchUrl(input.baseUrl)) return null;
+  try {
+    const parsed = new URL(input.baseUrl);
+    if (input.host) {
+      parsed.searchParams.set("host", input.host);
+    }
+    const threadId = input.threadId?.trim();
+    if (threadId) {
+      parsed.searchParams.set("threadId", threadId);
+    } else {
+      parsed.searchParams.delete("threadId");
+    }
+    return parsed.toString();
+  } catch {
+    return input.baseUrl;
+  }
+}
+
 export function isPaplibaWorkbenchToggleShortcut(
   event: Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "altKey" | "shiftKey" | "code" | "key">,
   isMac: boolean,

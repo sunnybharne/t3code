@@ -13,6 +13,8 @@ import {
   READ_ALOUD_SPEEDS,
   EMPTY_SPEECH_SYNTHESIS_CATALOG,
   WORD_TIMING_MODEL_ID,
+  type AutoSpeakOnCompleteMode,
+  type AutoSpeakScope,
   type ReadAloudSettings,
   type SpeechSynthesisCatalog,
 } from "@t3tools/contracts/readAloud";
@@ -55,7 +57,9 @@ export function ReadAloudSection() {
   const canManage = useEnvironmentScope(settings.environmentId, AuthSettingsWriteScope);
   const { environments } = useEnvironments();
 
-  const [sheet, setSheet] = useState<"source" | "model" | "voice" | "speed" | null>(null);
+  const [sheet, setSheet] = useState<
+    "source" | "model" | "voice" | "speed" | "autoSpeakMode" | "autoSpeakScope" | null
+  >(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The preview belongs to this screen, so leaving it stops the sample.
   useEffect(
     () => () => {
@@ -289,6 +293,37 @@ export function ReadAloudSection() {
             setSheet("source");
           }}
         />
+        <ListActionRow
+          label={gt`Auto-speak when chats finish`}
+          detail={
+            settings.autoSpeakOnComplete === "briefing"
+              ? gt`Smart AI briefing`
+              : settings.autoSpeakOnComplete === "full"
+                ? gt`Full reply`
+                : gt({ context: "read aloud disabled" })`Off`
+          }
+          onPress={() => setSheet("autoSpeakMode")}
+        />
+        {settings.autoSpeakOnComplete !== "off" && (
+          <>
+            <ListActionRow
+              label={gt`Auto-speak chats`}
+              detail={
+                settings.autoSpeakScope === "background"
+                  ? gt`Background chats only`
+                  : settings.autoSpeakScope === "active"
+                    ? gt`Active chat only`
+                    : gt`All chats`
+              }
+              onPress={() => setSheet("autoSpeakScope")}
+            />
+            <ListToggleRow
+              label={gt`Speak approval and input alerts`}
+              value={settings.autoSpeakAlerts}
+              onValueChange={(autoSpeakAlerts) => change({ autoSpeakAlerts })}
+            />
+          </>
+        )}
         {settings.provider !== "off" && (
           <>
             {settings.provider !== "system" &&
@@ -505,11 +540,15 @@ export function ReadAloudSection() {
           title={
             sheet === "source"
               ? gt`Speech provider`
-              : sheet === "model"
-                ? gt({ context: "text-to-speech model setting" })`Model`
-                : sheet === "speed"
-                  ? gt`Speed`
-                  : gt({ context: "the speaker voice used to read text aloud" })`Voice`
+              : sheet === "autoSpeakMode"
+                ? gt`Auto-speak when chats finish`
+                : sheet === "autoSpeakScope"
+                  ? gt`Auto-speak chats`
+                  : sheet === "model"
+                    ? gt({ context: "text-to-speech model setting" })`Model`
+                    : sheet === "speed"
+                      ? gt`Speed`
+                      : gt({ context: "the speaker voice used to read text aloud" })`Voice`
           }
           onClose={() => setSheet(null)}
         >
@@ -587,6 +626,55 @@ export function ReadAloudSection() {
                   </ListSection>
                 ))}
               </>
+            ) : sheet === "autoSpeakMode" ? (
+              <ListSection>
+                {(
+                  [
+                    ["off", gt({ context: "read aloud disabled" })`Off`],
+                    ["briefing", gt`Smart AI briefing`],
+                    ["full", gt`Full reply`],
+                  ] as ReadonlyArray<readonly [AutoSpeakOnCompleteMode, string]>
+                ).map(([mode, label]) => (
+                  <ListChoiceRow
+                    key={mode}
+                    label={label}
+                    selected={settings.autoSpeakOnComplete === mode}
+                    onPress={() => {
+                      const providerPatch =
+                        mode !== "off" && settings.provider === "off"
+                          ? {
+                              provider: "system" as const,
+                              environmentId: null,
+                              model: "",
+                              voice: "",
+                            }
+                          : {};
+                      change({ autoSpeakOnComplete: mode, ...providerPatch });
+                      setSheet(null);
+                    }}
+                  />
+                ))}
+              </ListSection>
+            ) : sheet === "autoSpeakScope" ? (
+              <ListSection>
+                {(
+                  [
+                    ["all", gt`All chats`],
+                    ["background", gt`Background chats only`],
+                    ["active", gt`Active chat only`],
+                  ] as ReadonlyArray<readonly [AutoSpeakScope, string]>
+                ).map(([scope, label]) => (
+                  <ListChoiceRow
+                    key={scope}
+                    label={label}
+                    selected={settings.autoSpeakScope === scope}
+                    onPress={() => {
+                      change({ autoSpeakScope: scope });
+                      setSheet(null);
+                    }}
+                  />
+                ))}
+              </ListSection>
             ) : sheet === "speed" ? (
               <ListSection>
                 {READ_ALOUD_SPEEDS.map((speed) => (

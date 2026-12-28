@@ -45,7 +45,7 @@ import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
-import { VoiceCommanderDock } from "./voice/VoiceCommanderDock";
+import { ThreadVoiceCompanionSheet } from "./voice/ThreadVoiceCompanionSheet";
 import { isPaplibaWorkbenchToggleShortcut } from "./workbench/PaplibaWorkbenchPage.logic";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
@@ -358,16 +358,18 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
         !event.repeat &&
         isPaplibaWorkbenchToggleShortcut(event, isMacPlatform(navigator.platform))
       ) {
+        const routeThreadRef = resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
+        if (!routeThreadRef) return;
         event.preventDefault();
         event.stopPropagation();
-        if (router.state.location.pathname === "/workbench") {
-          if (router.state.location.state.__TSR_index !== 0) {
-            window.history.back();
-          } else {
-            void router.navigate({ to: "/" });
-          }
+        const store = useRightPanelStore.getState();
+        const isWorkbenchActive =
+          isRightPanelOpen(routeThreadRef) &&
+          selectActiveRightPanel(store.byThreadKey, routeThreadRef) === "workbench";
+        if (isWorkbenchActive) {
+          store.close(routeThreadRef);
         } else {
-          void router.navigate({ to: "/workbench" });
+          store.open(routeThreadRef, "workbench");
         }
         return;
       }
@@ -540,7 +542,7 @@ export function AppSidebarLayout({
           </>
         ) : null}
         {children}
-        {showSidebar ? <VoiceCommanderDock /> : null}
+        <ThreadVoiceCompanionSheet />
         <BackgroundThreadAnnouncer />
         <RecentThreadSwitcher />
         <SidebarControl showSidebar={showSidebar} />

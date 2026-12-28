@@ -38,6 +38,7 @@ import { isOfficeDocumentSurface, keptDocumentSurfaceIds } from "./rightPanelKep
 import {
   IssueDetailPanel,
   loadPullRequestDetailPanel,
+  PaplibaWorkbenchPanel,
   ThreadPullRequestsPanel,
 } from "./rightPanelSurfacePreload";
 
@@ -409,6 +410,17 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
       );
     case "subagents":
       return <ThreadSubagentsPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />;
+    case "workbench":
+      return (
+        <Suspense fallback={null}>
+          <PaplibaWorkbenchPanel
+            threadRef={threadRef}
+            serverThreadRef={props.serverThreadRef}
+            workspaceRoot={props.files.workspaceRoot}
+            visible={visible && props.activeSurfaceId === surface.id}
+          />
+        </Suspense>
+      );
     case "thread":
       // Not lazy: revealing a suspended tiptap editor tears down its view and crashes the composer.
       return (

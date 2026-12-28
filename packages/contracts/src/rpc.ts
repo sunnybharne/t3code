@@ -451,8 +451,12 @@ import {
   ProviderConsumeResetCreditInput,
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
-import { AntigravityVoiceHubStartInput, AntigravityVoiceHubState } from "./antigravityVoiceHub.ts";
 import { PaplibaWorkbenchStartInput, PaplibaWorkbenchState } from "./paplibaWorkbench.ts";
+import {
+  ThreadVoiceCompanionAskInput,
+  ThreadVoiceCompanionAskResult,
+  ThreadVoiceCompanionError,
+} from "./threadVoiceCompanion.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
 import { WrappedHistory, WrappedReadError } from "./wrapped.ts";
 import {
@@ -560,6 +564,7 @@ export const WS_METHODS = {
   projectsCreateNew: "projects.createNew",
   projectsCreateFromThread: "projects.createFromThread",
   threadsMoveWorkspace: "threads.moveWorkspace",
+  threadsAskVoiceCompanion: "threads.askVoiceCompanion",
 
   shellOpenInEditor: "shell.openInEditor",
 
@@ -703,9 +708,6 @@ export const WS_METHODS = {
   serverGetProcessDiagnostics: "server.getProcessDiagnostics",
   serverGetHostResources: "server.getHostResources",
   serverGetExternalCredits: "server.getExternalCredits",
-  serverGetAntigravityVoiceHubStatus: "server.getAntigravityVoiceHubStatus",
-  serverStartAntigravityVoiceHub: "server.startAntigravityVoiceHub",
-  serverStopAntigravityVoiceHub: "server.stopAntigravityVoiceHub",
   serverGetPaplibaWorkbenchStatus: "server.getPaplibaWorkbenchStatus",
   serverStartPaplibaWorkbench: "server.startPaplibaWorkbench",
   serverStopPaplibaWorkbench: "server.stopPaplibaWorkbench",
@@ -1331,27 +1333,6 @@ const WsServerGetExternalCreditsRpc = Rpc.make(WS_METHODS.serverGetExternalCredi
   error: EnvironmentAuthorizationError,
 });
 
-const WsServerGetAntigravityVoiceHubStatusRpc = Rpc.make(
-  WS_METHODS.serverGetAntigravityVoiceHubStatus,
-  {
-    payload: Schema.Struct({}),
-    success: AntigravityVoiceHubState,
-    error: EnvironmentAuthorizationError,
-  },
-);
-
-const WsServerStartAntigravityVoiceHubRpc = Rpc.make(WS_METHODS.serverStartAntigravityVoiceHub, {
-  payload: AntigravityVoiceHubStartInput,
-  success: AntigravityVoiceHubState,
-  error: EnvironmentAuthorizationError,
-});
-
-const WsServerStopAntigravityVoiceHubRpc = Rpc.make(WS_METHODS.serverStopAntigravityVoiceHub, {
-  payload: Schema.Struct({}),
-  success: AntigravityVoiceHubState,
-  error: EnvironmentAuthorizationError,
-});
-
 const WsServerGetPaplibaWorkbenchStatusRpc = Rpc.make(WS_METHODS.serverGetPaplibaWorkbenchStatus, {
   payload: Schema.Struct({}),
   success: PaplibaWorkbenchState,
@@ -1973,6 +1954,12 @@ const WsThreadsMoveWorkspaceRpc = Rpc.make(WS_METHODS.threadsMoveWorkspace, {
   }),
   success: Schema.Struct({ projectId: ProjectId, cwd: TrimmedNonEmptyString }),
   error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
+});
+
+const WsThreadsAskVoiceCompanionRpc = Rpc.make(WS_METHODS.threadsAskVoiceCompanion, {
+  payload: ThreadVoiceCompanionAskInput,
+  success: ThreadVoiceCompanionAskResult,
+  error: Schema.Union([ThreadVoiceCompanionError, EnvironmentAuthorizationError]),
 });
 
 const WsShellOpenInEditorRpc = Rpc.make(WS_METHODS.shellOpenInEditor, {
@@ -2950,9 +2937,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetProcessDiagnosticsRpc,
   WsServerGetHostResourcesRpc,
   WsServerGetExternalCreditsRpc,
-  WsServerGetAntigravityVoiceHubStatusRpc,
-  WsServerStartAntigravityVoiceHubRpc,
-  WsServerStopAntigravityVoiceHubRpc,
   WsServerGetPaplibaWorkbenchStatusRpc,
   WsServerStartPaplibaWorkbenchRpc,
   WsServerStopPaplibaWorkbenchRpc,
@@ -3054,6 +3038,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsCreateNewRpc,
   WsProjectsCreateFromThreadRpc,
   WsThreadsMoveWorkspaceRpc,
+  WsThreadsAskVoiceCompanionRpc,
   WsProjectsWriteFileRpc,
   WsProjectsMutateRpc,
   WsShellOpenInEditorRpc,

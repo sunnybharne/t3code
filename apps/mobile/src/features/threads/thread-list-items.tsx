@@ -2038,6 +2038,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       ...(canShareWithGuest
         ? [{ id: "share-guest", title: gt`Share with guest`, image: "person.badge.plus" }]
         : []),
+      ...(canOperateThread
+        ? [{ id: "voice-companion", title: gt`Voice Companion`, image: "headphones" }]
+        : []),
     ];
     const copyActions: MenuAction[] = [
       { id: "copy-thread", title: gt`Copy thread`, image: "text.bubble" },
@@ -2117,6 +2120,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   }, [
     autoSettleMenuItems,
     canShareWithGuest,
+    canOperateThread,
     canContinueElsewhere,
     canMoveWorkspace,
     canTurnIntoProject,
@@ -2210,6 +2214,13 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         navigation.navigate("ThreadHandoff", {
           environmentId: thread.environmentId,
           threadId: thread.id,
+        });
+      }
+      if (nativeEvent.event === "voice-companion") {
+        navigation.navigate("ThreadVoiceCompanion", {
+          environmentId: thread.environmentId,
+          threadId: thread.id,
+          threadTitle: thread.title,
         });
       }
       if (nativeEvent.event === "delete") handleDelete();

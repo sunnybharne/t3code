@@ -411,6 +411,11 @@ export function createThreadEnvironmentAtoms<R, E>(
       }),
       (input) => input.threadId,
     ),
+    // Read-only companion inspection runs outside the thread mutation queue so it never waits on an active turn.
+    askVoiceCompanion: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:commands:thread:ask-voice-companion",
+      tag: WS_METHODS.threadsAskVoiceCompanion,
+    }),
     // Outside the thread's queue: finishing can wait on the agent, and messages must not.
     mcpSignInStart: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:commands:thread:mcp-sign-in-start",

@@ -24,10 +24,18 @@ import {
 
 export const TranscriptionPostProcessingOutput = Schema.Struct({ transcription: Schema.String });
 
+export const VoiceCompanionReplyOutput = Schema.Struct({
+  answer: Schema.String,
+  spokenText: Schema.String,
+});
+
 // Only for runners that decode JSON from plain text: with an enforced schema, also asking for
 // a JSON object makes some models put a JSON string inside the "transcription" field.
 const TRANSCRIPTION_JSON_REPLY_INSTRUCTION =
   'Return only a JSON object with a single "transcription" string containing the cleaned transcript. This response format overrides any output-format instructions above. Do not include Markdown fences or commentary.';
+
+const VOICE_COMPANION_JSON_REPLY_INSTRUCTION =
+  'Return only a JSON object with two string keys: "answer" (a concise readable response for the companion panel) and "spokenText" (a natural conversational version for speech playback with no Markdown, bullet symbols, code fences, or raw file paths). This response format overrides any output-format instructions above. Do not include Markdown fences or commentary.';
 
 export type Operation = keyof ProviderTextGeneration;
 
@@ -235,6 +243,20 @@ export function fromRunner(
       });
     });
 
+  const generateVoiceCompanionReply: ProviderTextGeneration["generateVoiceCompanionReply"] =
+    Effect.fn(`${name}.generateVoiceCompanionReply`)(function* (input) {
+      return yield* run({
+        operation: "generateVoiceCompanionReply",
+        cwd: input.cwd,
+        prompt: options?.enforcesOutputSchema
+          ? input.prompt
+          : `${input.prompt}\n\n${VOICE_COMPANION_JSON_REPLY_INSTRUCTION}`,
+        outputSchema: VoiceCompanionReplyOutput,
+        modelSelection: input.modelSelection,
+        responseTimeout: input.responseTimeout,
+      });
+    });
+
   const generateReviewGuide: ProviderTextGeneration["generateReviewGuide"] = Effect.fn(
     `${name}.generateReviewGuide`,
   )(function* (input) {
@@ -254,5 +276,6 @@ export function fromRunner(
     generateThreadTitle,
     generateReviewGuide,
     generateTranscriptionPostProcessing,
+    generateVoiceCompanionReply,
   } satisfies ProviderTextGeneration;
 }

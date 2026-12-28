@@ -24,6 +24,8 @@ import {
   READ_ALOUD_SPEEDS,
   EMPTY_SPEECH_SYNTHESIS_CATALOG,
   WORD_TIMING_MODEL_ID,
+  type AutoSpeakOnCompleteMode,
+  type AutoSpeakScope,
   type ReadAloudSettings,
   type SpeechSynthesisCatalog,
   type SpeechSynthesisModelInstall,
@@ -894,6 +896,85 @@ export function ReadAloudSettingsSection() {
             refreshKeys();
           }}
         />
+      )}
+      <SettingsRow
+        title={gt`Auto-speak when chats finish`}
+        devicePreference
+        description={gt`Automatically speak a smart AI update of what got done and what did not when a chat completes. You can also ask follow-up questions in Voice Companion.`}
+        control={
+          <Select
+            value={settings.autoSpeakOnComplete}
+            onValueChange={(value) => {
+              if (!value) return;
+              const autoSpeakOnComplete = value as AutoSpeakOnCompleteMode;
+              // Turn on system voices automatically if auto-speak is enabled while read aloud is off.
+              const providerPatch =
+                autoSpeakOnComplete !== "off" && settings.provider === "off"
+                  ? { provider: "system" as const, environmentId: null, model: "", voice: "" }
+                  : {};
+              change({ autoSpeakOnComplete, ...providerPatch });
+            }}
+          >
+            <SelectTrigger size="sm" aria-label={gt`Auto-speak on completion`}>
+              <SelectValue>
+                {settings.autoSpeakOnComplete === "briefing"
+                  ? gt`Smart AI briefing`
+                  : settings.autoSpeakOnComplete === "full"
+                    ? gt`Full reply`
+                    : gt`Off`}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup align="end">
+              <SelectItem value="off">{gt`Off`}</SelectItem>
+              <SelectItem value="briefing">{gt`Smart AI briefing`}</SelectItem>
+              <SelectItem value="full">{gt`Full reply`}</SelectItem>
+            </SelectPopup>
+          </Select>
+        }
+      />
+      {settings.autoSpeakOnComplete !== "off" && (
+        <>
+          <SettingsRow
+            title={gt`Auto-speak chats`}
+            devicePreference
+            description={gt`Choose which finished chats speak updates automatically on this device.`}
+            control={
+              <Select
+                value={settings.autoSpeakScope}
+                onValueChange={(value) => {
+                  if (value) change({ autoSpeakScope: value as AutoSpeakScope });
+                }}
+              >
+                <SelectTrigger size="sm" aria-label={gt`Auto-speak scope`}>
+                  <SelectValue>
+                    {settings.autoSpeakScope === "background"
+                      ? gt`Background chats only`
+                      : settings.autoSpeakScope === "active"
+                        ? gt`Active chat only`
+                        : gt`All chats`}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end">
+                  <SelectItem value="all">{gt`All chats`}</SelectItem>
+                  <SelectItem value="background">{gt`Background chats only`}</SelectItem>
+                  <SelectItem value="active">{gt`Active chat only`}</SelectItem>
+                </SelectPopup>
+              </Select>
+            }
+          />
+          <SettingsRow
+            title={gt`Speak approval and input alerts`}
+            devicePreference
+            description={gt`Speak a short update when a chat pauses for your approval, asks a question, or fails.`}
+            control={
+              <Switch
+                aria-label={gt`Speak approval and input alerts`}
+                checked={settings.autoSpeakAlerts}
+                onCheckedChange={(autoSpeakAlerts) => change({ autoSpeakAlerts })}
+              />
+            }
+          />
+        </>
       )}
       {settings.provider === "off" ? null : (
         <>

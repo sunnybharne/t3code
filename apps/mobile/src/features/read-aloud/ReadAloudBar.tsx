@@ -1,3 +1,4 @@
+import { isVoiceCompanionPlaybackId } from "@t3tools/client-runtime/voice-companion";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { READ_ALOUD_SPEEDS } from "@t3tools/contracts/readAloud";
 import { useGT } from "gt-react-native";
@@ -49,8 +50,12 @@ export function ReadAloudBar(props: {
     readAloudController.getSnapshot,
   );
   const id = state.id;
+  const matchesThread =
+    id?.startsWith(`${props.environmentId}:${props.threadId}:`) === true ||
+    isVoiceCompanionPlaybackId(id);
   if (
-    !id?.startsWith(`${props.environmentId}:${props.threadId}:`) ||
+    !id ||
+    !matchesThread ||
     (state.status !== "loading" && state.status !== "playing" && state.status !== "paused")
   )
     return null;

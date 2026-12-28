@@ -1,6 +1,7 @@
 import { assert, describe, it } from "vite-plus/test";
 
 import {
+  buildPaplibaWorkbenchEmbedUrl,
   filterLocalWorkbenchProjects,
   isPaplibaWorkbenchToggleShortcut,
   resolvePaplibaWorkbenchEmbedMode,
@@ -110,6 +111,26 @@ describe("PaplibaWorkbenchPage.logic", () => {
         projects: localProjects,
       }),
       "/Users/sunny/code/papliba-workbench",
+    );
+  });
+
+  it("builds loopback embed URL with host/threadId query params while preserving fragment token", () => {
+    const base = "http://127.0.0.1:53124/#token=secret-token";
+    assert.strictEqual(
+      buildPaplibaWorkbenchEmbedUrl({ baseUrl: base, host: "t3code", threadId: "thr_abc-123" }),
+      "http://127.0.0.1:53124/?host=t3code&threadId=thr_abc-123#token=secret-token",
+    );
+    assert.strictEqual(
+      buildPaplibaWorkbenchEmbedUrl({ baseUrl: base, host: "t3code", threadId: null }),
+      "http://127.0.0.1:53124/?host=t3code#token=secret-token",
+    );
+    assert.strictEqual(
+      buildPaplibaWorkbenchEmbedUrl({
+        baseUrl: "https://example.com/#token=nope",
+        host: "t3code",
+        threadId: "thr_1",
+      }),
+      null,
     );
   });
 });

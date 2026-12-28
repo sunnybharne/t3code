@@ -388,6 +388,9 @@ function OpenCommandPaletteContent() {
     (config) => canShareWithGuest(guestSharePermitted, config ?? undefined),
   );
   const canMoveWorkspace = useCanMoveThreadWorkspace(activeThreadRef?.environmentId ?? null);
+  const canUseVoiceCompanion = useAtomValue(
+    threadEnvironment.askVoiceCompanion.permissionAtom(activeThreadRef?.environmentId ?? null),
+  );
 
   const contentMatchByKey = useMemo(
     () =>
@@ -591,6 +594,19 @@ function OpenCommandPaletteContent() {
           run: () => openTabDetail("Chats", "ThreadGuestShare", activeThreadRef),
         });
       }
+      if (canUseVoiceCompanion && activeThread != null) {
+        actions.push({
+          key: "voiceCompanion",
+          kind: "action",
+          title: m(msg("Voice Companion")),
+          searchTerms: ["voice", "companion", "briefing", "update", "summary", "talk", "ask"],
+          run: () =>
+            openTabDetail("Chats", "ThreadVoiceCompanion", {
+              ...activeThreadRef,
+              threadTitle: activeThread.title,
+            }),
+        });
+      }
       if (
         canMoveWorkspace &&
         activeThread != null &&
@@ -671,6 +687,7 @@ function OpenCommandPaletteContent() {
     activeThreadRef,
     boringSidebarEnabled,
     canMoveWorkspace,
+    canUseVoiceCompanion,
     shareWithGuestAllowed,
     canTriage,
     labelByEnvironmentId,
