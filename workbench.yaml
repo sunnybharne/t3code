@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=./docs/workbench.schema.json
+apiVersion: papliba.com/v1alpha1
+kind: Workbench
+metadata:
+  name: t3code
+  title: Sunny Code (t3code)
+  description: Daily upstream rebase and personal desktop build for Sunny Code.
+spec:
+  lifecycle: production
+  flow:
+    id: daily-maintenance
+    title: Daily Maintenance
+    description: Automated morning sync and build for Sunny Code personal fork.
+    stages:
+      - id: sunny-code-daily-rebase
+        title: Sunny Code — Daily Rebase & Build
+        kind: build
+        status: pending
+        column: 1
+        gate: auto
+        description: Rebase personal branch onto upstream/main, resolve conflicts if any, and stage fresh Sunny Code build.
+        agent:
+          source: local
+          provider: antigravity
+          model: gemini-4-neon
+          effort: xhigh
+          prompt: |-
+            Run the daily morning rebase & build for Sunny's personal T3 Code fork (Sunny Code / S Code):
+
+            1. Execute `/Users/sunnybharne/code/t3code/personal/sync-t3-personal.sh`.
+            2. If `Already up to date`, report that concisely and stop.
+            3. If `git rebase upstream/main` hits a merge conflict in `/Users/sunnybharne/code/t3code`:
+               - Inspect the conflict carefully and resolve it while preserving every personal patch commit on `personal` (persistent `timeout: 0` in-app thread notifications, Sunny Code / S Code branding & neon-green icons, bundle ID `com.sunnybharne.sunnycode`, isolated `sunnycode`/`~/.sunnycode` profile, right-side weekly limits card for Antigravity/Codex/Claude, and `personal/` scripts/profile).
+               - Continue the rebase (`git rebase --continue`), verify with `vp run check` on touched files, then finish by running `/Users/sunnybharne/code/t3code/personal/sync-t3-personal.sh --force-build`.
+            4. NEVER quit or restart a running Sunny Code app automatically. If `install-t3-personal.sh` reports `STAGED_ONLY`, leave it staged and tell Sunny the fresh build is ready to swap in with `/Users/sunnybharne/code/t3code/personal/install-t3-personal.sh --restart`.
+            5. Reply concisely with: upstream commit range synced, test/build result, and whether `/Applications/Sunny Code.app` was installed or staged.
+        trigger:
+          mode: schedule
+          schedule: daily
+          enabled: true
+          timeOfDay: 08:30
