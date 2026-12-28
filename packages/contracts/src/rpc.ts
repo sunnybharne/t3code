@@ -451,7 +451,6 @@ import {
   ProviderConsumeResetCreditInput,
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
-import { PaplibaWorkbenchStartInput, PaplibaWorkbenchState } from "./paplibaWorkbench.ts";
 import {
   ThreadVoiceCompanionAskInput,
   ThreadVoiceCompanionAskResult,
@@ -708,9 +707,6 @@ export const WS_METHODS = {
   serverGetProcessDiagnostics: "server.getProcessDiagnostics",
   serverGetHostResources: "server.getHostResources",
   serverGetExternalCredits: "server.getExternalCredits",
-  serverGetPaplibaWorkbenchStatus: "server.getPaplibaWorkbenchStatus",
-  serverStartPaplibaWorkbench: "server.startPaplibaWorkbench",
-  serverStopPaplibaWorkbench: "server.stopPaplibaWorkbench",
   serverGetProcessResourceHistory: "server.getProcessResourceHistory",
   serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
@@ -1330,24 +1326,6 @@ const WsServerGetHostResourcesRpc = Rpc.make(WS_METHODS.serverGetHostResources, 
 const WsServerGetExternalCreditsRpc = Rpc.make(WS_METHODS.serverGetExternalCredits, {
   payload: ExternalCreditsInput,
   success: ExternalCreditsSnapshot,
-  error: EnvironmentAuthorizationError,
-});
-
-const WsServerGetPaplibaWorkbenchStatusRpc = Rpc.make(WS_METHODS.serverGetPaplibaWorkbenchStatus, {
-  payload: Schema.Struct({}),
-  success: PaplibaWorkbenchState,
-  error: EnvironmentAuthorizationError,
-});
-
-const WsServerStartPaplibaWorkbenchRpc = Rpc.make(WS_METHODS.serverStartPaplibaWorkbench, {
-  payload: PaplibaWorkbenchStartInput,
-  success: PaplibaWorkbenchState,
-  error: EnvironmentAuthorizationError,
-});
-
-const WsServerStopPaplibaWorkbenchRpc = Rpc.make(WS_METHODS.serverStopPaplibaWorkbench, {
-  payload: Schema.Struct({}),
-  success: PaplibaWorkbenchState,
   error: EnvironmentAuthorizationError,
 });
 
@@ -2937,9 +2915,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetProcessDiagnosticsRpc,
   WsServerGetHostResourcesRpc,
   WsServerGetExternalCreditsRpc,
-  WsServerGetPaplibaWorkbenchStatusRpc,
-  WsServerStartPaplibaWorkbenchRpc,
-  WsServerStopPaplibaWorkbenchRpc,
   WsServerGetProcessResourceHistoryRpc,
   WsServerGetResourceTelemetryHistoryRpc,
   WsServerRetryResourceTelemetryRpc,

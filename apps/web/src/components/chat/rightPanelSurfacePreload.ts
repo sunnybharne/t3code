@@ -21,11 +21,6 @@ export const ThreadPullRequestsPanel = lazyPanel(async () => ({
 }));
 export const preloadThreadPullRequestsPanel = ThreadPullRequestsPanel.preload;
 
-export const PaplibaWorkbenchPanel = lazyPanel(async () => ({
-  default: (await import("../workbench/PaplibaWorkbenchPanel")).PaplibaWorkbenchPanel,
-}));
-export const preloadPaplibaWorkbenchPanel = PaplibaWorkbenchPanel.preload;
-
 export function preloadRightPanelSurface(kind: RightPanelSurface["kind"]): void {
   switch (kind) {
     case "pull-request":
@@ -36,9 +31,6 @@ export function preloadRightPanelSurface(kind: RightPanelSurface["kind"]): void 
       return;
     case "pull-requests":
       preloadThreadPullRequestsPanel();
-      return;
-    case "workbench":
-      preloadPaplibaWorkbenchPanel();
       return;
     default:
       return;

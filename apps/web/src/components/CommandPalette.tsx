@@ -2057,31 +2057,6 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  if (activeThread !== null) {
-    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
-    actionItems.push({
-      kind: "action",
-      value: "action:papliba-workbench",
-      searchTerms: [
-        "papliba",
-        "workbench",
-        "workflow",
-        "workflows",
-        "dag",
-        "yaml",
-        "swimlane",
-        "pipeline",
-        "agent",
-        "panel",
-      ],
-      title: gt`Open Papliba Workbench`,
-      icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
-      run: async () => {
-        useRightPanelStore.getState().open(threadRef, "workbench");
-      },
-    });
-  }
-
   if (activeThread !== null && canUseVoiceCompanion) {
     actionItems.push({
       kind: "action",

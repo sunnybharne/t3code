@@ -1770,32 +1770,6 @@ export function createServerEnvironmentAtoms<R, E>(
         key: ({ environmentId }) => environmentId,
       },
     }),
-    /** Current Papliba Workbench status on the host environment. */
-    paplibaWorkbenchStatus: createEnvironmentQueryAtomFamily(runtime, {
-      label: "environment-data:server:papliba-workbench-status",
-      idleTtlMs: 30_000,
-      staleTimeMs: 10_000,
-      execute: (input: EnvironmentRpcInput<typeof WS_METHODS.serverGetPaplibaWorkbenchStatus>) =>
-        request(WS_METHODS.serverGetPaplibaWorkbenchStatus, input).pipe(
-          Effect.timeout("5 seconds"),
-        ),
-    }),
-    startPaplibaWorkbench: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:start-papliba-workbench",
-      tag: WS_METHODS.serverStartPaplibaWorkbench,
-      concurrency: {
-        mode: "singleFlight",
-        key: ({ environmentId }) => environmentId,
-      },
-    }),
-    stopPaplibaWorkbench: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:server:stop-papliba-workbench",
-      tag: WS_METHODS.serverStopPaplibaWorkbench,
-      concurrency: {
-        mode: "singleFlight",
-        key: ({ environmentId }) => environmentId,
-      },
-    }),
     processResourceHistory: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:process-resource-history",
       tag: WS_METHODS.serverGetProcessResourceHistory,

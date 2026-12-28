@@ -46,7 +46,6 @@ import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RecentThreadSwitcher } from "./recentThreads/RecentThreadSwitcher";
 import ThreadSidebar from "./Sidebar";
 import { ThreadVoiceCompanionSheet } from "./voice/ThreadVoiceCompanionSheet";
-import { isPaplibaWorkbenchToggleShortcut } from "./workbench/PaplibaWorkbenchPage.logic";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
@@ -351,26 +350,6 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
         event.target instanceof HTMLElement &&
         event.target.closest("[data-keybinding-capture]")
       ) {
-        return;
-      }
-      if (
-        !event.isComposing &&
-        !event.repeat &&
-        isPaplibaWorkbenchToggleShortcut(event, isMacPlatform(navigator.platform))
-      ) {
-        const routeThreadRef = resolveThreadRouteRef(router.state.matches.at(-1)?.params ?? {});
-        if (!routeThreadRef) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const store = useRightPanelStore.getState();
-        const isWorkbenchActive =
-          isRightPanelOpen(routeThreadRef) &&
-          selectActiveRightPanel(store.byThreadKey, routeThreadRef) === "workbench";
-        if (isWorkbenchActive) {
-          store.close(routeThreadRef);
-        } else {
-          store.open(routeThreadRef, "workbench");
-        }
         return;
       }
       if (

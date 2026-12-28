@@ -64,7 +64,6 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
     case "files":
     case "pull-requests":
     case "subagents":
-    case "workbench":
       return surface.id === surface.kind;
     case "preview":
       return surface.resourceId === null || typeof surface.resourceId === "string";
@@ -176,6 +175,16 @@ export const useClosedViewStore = create<ClosedViewStoreState>()(
           entries: Array.isArray(entries)
             ? entries.map(renamedSideChatTab).filter(isClosedViewEntry).filter(isPersistentView)
             : [],
+        };
+      },
+      merge: (persistedState, currentState) => {
+        const entries = (persistedState as Partial<Pick<ClosedViewStoreState, "entries">> | null)
+          ?.entries;
+        return {
+          ...currentState,
+          entries: Array.isArray(entries)
+            ? entries.map(renamedSideChatTab).filter(isClosedViewEntry).filter(isPersistentView)
+            : currentState.entries,
         };
       },
       partialize: ({ entries }) => ({ entries: entries.filter(isPersistentView) }),

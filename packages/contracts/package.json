@@ -50,7 +50,6 @@
     "./orchestrationProject": "./src/orchestrationProject.ts",
     "./orchestrationV2": "./src/orchestrationV2.ts",
     "./orchestratorMcp": "./src/orchestratorMcp.ts",
-    "./paplibaWorkbench": "./src/paplibaWorkbench.ts",
     "./peerLink": "./src/peerLink.ts",
     "./preview": "./src/preview.ts",
     "./previewAutomation": "./src/previewAutomation.ts",

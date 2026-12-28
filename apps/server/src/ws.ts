@@ -273,7 +273,6 @@ import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as NpmRelease from "./cloud/npmRelease.ts";
 import * as ExternalCredits from "./usage/ExternalCredits.ts";
 import * as ThreadVoiceCompanionService from "./voice/ThreadVoiceCompanionService.ts";
-import * as PaplibaWorkbenchService from "./workbench/PaplibaWorkbenchService.ts";
 import * as RelayTracing from "./cloud/relayTracing.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
@@ -3555,7 +3554,6 @@ const layerWsRpc = (
         const npmRelease = yield* NpmRelease.NpmRelease;
         const externalCredits = yield* ExternalCredits.ExternalCredits;
         const threadVoiceCompanion = yield* ThreadVoiceCompanionService.ThreadVoiceCompanionService;
-        const paplibaWorkbench = yield* PaplibaWorkbenchService.PaplibaWorkbenchService;
         const config = yield* ServerConfig.ServerConfig;
         const storageCleanup = yield* StorageCleanup.StorageCleanup;
         const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
@@ -4500,9 +4498,6 @@ const layerWsRpc = (
           [WS_METHODS.serverGetProcessDiagnostics]: (_input) => processDiagnostics.read,
           [WS_METHODS.serverGetHostResources]: (_input) => hostResources.read,
           [WS_METHODS.serverGetExternalCredits]: (input) => externalCredits.read(input),
-          [WS_METHODS.serverGetPaplibaWorkbenchStatus]: (_input) => paplibaWorkbench.status,
-          [WS_METHODS.serverStartPaplibaWorkbench]: (input) => paplibaWorkbench.start(input),
-          [WS_METHODS.serverStopPaplibaWorkbench]: (_input) => paplibaWorkbench.stop,
           [WS_METHODS.threadsAskVoiceCompanion]: (input) =>
             Effect.annotateCurrentSpan({ "t3.thread_id": input.threadId }).pipe(
               Effect.andThen(threadVoiceCompanion.ask(input)),
@@ -5336,7 +5331,6 @@ export const layer = Layer.unwrap(
     const npmRelease = yield* NpmRelease.NpmRelease;
     const externalCredits = yield* ExternalCredits.ExternalCredits;
     const threadVoiceCompanion = yield* ThreadVoiceCompanionService.ThreadVoiceCompanionService;
-    const paplibaWorkbench = yield* PaplibaWorkbenchService.PaplibaWorkbenchService;
     const pullRequests = yield* PullRequestService.PullRequestService;
     const issues = yield* IssueService.IssueService;
     const threadIssues = yield* ThreadIssueService.ThreadIssueService;
@@ -5384,9 +5378,6 @@ export const layer = Layer.unwrap(
                     ThreadVoiceCompanionService.ThreadVoiceCompanionService,
                     threadVoiceCompanion,
                   ),
-                ),
-                Layer.provide(
-                  Layer.succeed(PaplibaWorkbenchService.PaplibaWorkbenchService, paplibaWorkbench),
                 ),
                 Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
                 Layer.provide(Layer.succeed(ServerSelfUpdate.RefusedUpdates, refusedUpdates)),
@@ -5436,5 +5427,4 @@ export const layer = Layer.unwrap(
   Layer.provide(NpmRelease.layer),
   Layer.provide(ExternalCredits.layer),
   Layer.provide(ThreadVoiceCompanionService.layer),
-  Layer.provide(PaplibaWorkbenchService.layer),
 );
