@@ -32,14 +32,25 @@ import {
   type SpeechSynthesisProvider,
 } from "@t3tools/contracts/readAloud";
 import { CLOUD_SPEECH_PROVIDER_NAMES } from "@t3tools/contracts/speech";
+import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { foldSearchText } from "@t3tools/shared/path";
+import { resolveVoiceCompanionModelSelection } from "@t3tools/shared/serverSettings";
 import {
   getClientSettings,
   useClientSettings,
   updateClientSettings,
 } from "../../hooks/useSettings";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
-import { useEnvironments } from "../../state/environments";
+import {
+  getTextGenerationModelOptionsByInstance,
+  resolveAppModelSelectionState,
+} from "../../modelSelection";
+import { useTextGenerationTargets } from "../../textGenerators";
+import {
+  useEnvironmentProvidersIgnoringCheckedAt,
+  useEnvironments,
+} from "../../state/environments";
+import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
 import { useEnvironmentScope, usePreparedConnection } from "../../state/session";
 import { runEnvironmentSpeech } from "../../speech/runEnvironmentSpeech";
 import { readAloudController } from "../../speech/readAloud";
@@ -52,10 +63,13 @@ import {
   UnplugIcon,
   XIcon,
 } from "lucide-react";
+import { ProviderModelPicker } from "../chat/ProviderModelPicker";
+import { TraitsPicker } from "../chat/TraitsPicker";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
+import { toastManager } from "../ui/toast";
 import {
   Select,
   SelectItem,
@@ -66,12 +80,17 @@ import {
   SelectGroupLabel,
 } from "../ui/select";
 import {
+  SETTINGS_PICKER_TRIGGER_CLASSNAME,
   SettingsInertControl,
   SettingsRow,
   SettingsSearchTarget,
   SettingsSection,
   useSettingsControlLock,
 } from "./settingsLayout";
+import { useSearchableSetting } from "./settingsSearch";
+import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeContext";
+import { separateModelSeed, useScopedModelDisabledReason } from "./useScopedModelAvailability";
+import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { useCloudRead } from "./CloudVoiceConfiguration";
 import { CatalogCombobox } from "./CatalogCombobox";
@@ -577,11 +596,149 @@ function DeviceSelectionLock({ children }: { children: ReactNode }) {
   return <SettingsInertControl reason={reason}>{children}</SettingsInertControl>;
 }
 
+/** Voice Companion runs on the thread's environment, so its model is an environment setting there. */
+function VoiceCompanionModelRow() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const {
+    environment,
+    connectedEnvironments,
+    configPending,
+    targets: scopeTargets,
+    target,
+  } = useSettingsScope();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
+  const providers =
+    (environment?.serverConfig
+      ? providersByEnvironment.get(environment.environmentId)
+      : undefined) ?? EMPTY_SERVER_PROVIDERS;
+  const targets = useTextGenerationTargets({
+    environmentId: environment?.environmentId ?? null,
+    settings,
+    providers: providers.filter((provider) => provider.supportsTextGeneration !== false),
+    projectId: null,
+    selections: [settings.voiceCompanionModelSelection, settings.textGenerationModelSelection],
+  });
+  const textGenerationProviders = targets.providers;
+  const instanceEntries = targets.entries;
+  const hasProvider = instanceEntries.some((entry) => entry.enabled && entry.isAvailable);
+  const dedicated = settings.voiceCompanionModelSelection !== null;
+  const selection = resolveAppModelSelectionState(
+    {
+      ...settings,
+      textGenerationModelSelection: resolveVoiceCompanionModelSelection(
+        settings,
+        textGenerationProviders,
+      ),
+    },
+    textGenerationProviders,
+  );
+  const modelOptionsByInstance = getTextGenerationModelOptionsByInstance(
+    settings,
+    textGenerationProviders,
+    selection.instanceId,
+    selection.model,
+  );
+  const instanceEntry = instanceEntries.find((entry) => entry.instanceId === selection.instanceId);
+  const modelDisabledReason = useScopedModelDisabledReason(
+    "voiceCompanionModelSelection",
+    settings,
+    instanceEntries,
+  );
+  const setModel = (next: ReturnType<typeof createModelSelection>) => {
+    const reason = modelDisabledReason(next.instanceId, next.model);
+    if (reason) {
+      toastManager.add({
+        type: "error",
+        title: gt`Voice Companion model not saved`,
+        description: reason,
+      });
+      return;
+    }
+    updateSettings({ voiceCompanionModelSelection: next });
+  };
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["voiceCompanionModelSelection"]}
+      {...setting("voice-companion-model")}
+      title={gt`Voice Companion model`}
+      description={gt`Model for Voice Companion briefings and Q&A, such as a fast low-latency model. When disabled, use the text generation model configured for this environment.`}
+      control={
+        connectedEnvironments.length === 0 ? (
+          <span className="text-sm text-muted-foreground">
+            {configPending ? <T>Loading…</T> : <T>Connect an environment first.</T>}
+          </span>
+        ) : (
+          <div className="flex min-w-0 flex-wrap items-center gap-2 @min-[32rem]/settings-row:justify-end">
+            {dedicated && (!hasProvider || !instanceEntry) ? (
+              <span className="text-sm text-muted-foreground">
+                <T>No text generation providers available.</T>
+              </span>
+            ) : null}
+            {dedicated && hasProvider && instanceEntry ? (
+              <>
+                <ProviderModelPicker
+                  environmentId={environment?.environmentId ?? null}
+                  activeInstanceId={selection.instanceId}
+                  model={selection.model}
+                  lockedProvider={null}
+                  instanceEntries={instanceEntries}
+                  modelOptionsByInstance={modelOptionsByInstance}
+                  triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                  getModelDisabledReason={modelDisabledReason}
+                  onInstanceModelChange={(instanceId, model) =>
+                    setModel(pickModelSelection(selection, instanceId, model))
+                  }
+                />
+                <TraitsPicker
+                  provider={instanceEntry.driverKind}
+                  models={instanceEntry.models}
+                  model={selection.model}
+                  modelOptions={selection.options ?? []}
+                  allowPromptInjectedEffort={false}
+                  triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
+                  onModelOptionsChange={(options) =>
+                    setModel(createModelSelection(selection.instanceId, selection.model, options))
+                  }
+                />
+              </>
+            ) : null}
+            <Switch
+              checked={dedicated}
+              disabled={!dedicated && !hasProvider}
+              onCheckedChange={(checked) =>
+                updateSettings({
+                  voiceCompanionModelSelection: checked
+                    ? separateModelSeed({
+                        key: "voiceCompanionModelSelection",
+                        targets: scopeTargets,
+                        source: target,
+                        settings,
+                        providers: textGenerationProviders,
+                        entries: instanceEntries,
+                        preferred: selection,
+                      })
+                    : null,
+                })
+              }
+              aria-label={gt`Use a separate Voice Companion model`}
+            />
+          </div>
+        )
+      }
+    />
+  );
+}
+
 export function ReadAloudSettingsSection() {
   const gt = useGT();
   const speedFormat = new Intl.NumberFormat(useFormattingLocale());
   const settings = useClientSettings((value) => value.readAloud);
   const { environments } = useEnvironments();
+  const settingsScope = useOptionalSettingsScope();
 
   const prepared = Option.getOrNull(usePreparedConnection(settings.environmentId));
   const [catalogVersion, setCatalogVersion] = useState(0);
@@ -622,9 +779,12 @@ export function ReadAloudSettingsSection() {
     readAloudController.getSnapshot,
   );
   const remote = settings.provider !== "off" && settings.provider !== "system";
-  const change = (patch: Partial<ReadAloudSettings>) => {
-    readAloudController.stop();
-    void updateClientSettings({ readAloud: { ...settings, ...patch } });
+  const change = (
+    patch: Partial<ReadAloudSettings>,
+    options?: { readonly stopPlayback?: boolean },
+  ) => {
+    if (options?.stopPlayback !== false) readAloudController.stop();
+    void updateClientSettings({ readAloud: { ...getClientSettings().readAloud, ...patch } });
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The browser loads its installed voices asynchronously.
   useEffect(() => {
@@ -713,8 +873,16 @@ export function ReadAloudSettingsSection() {
                   value={source}
                   onValueChange={(value) => {
                     if (!value) return;
-                    if (value === "off" || value === "system")
-                      change({ provider: value, environmentId: null, model: "", voice: "" });
+                    if (value === "off")
+                      change({
+                        provider: "off",
+                        environmentId: null,
+                        model: "",
+                        voice: "",
+                        autoSpeakOnComplete: "off",
+                      });
+                    else if (value === "system")
+                      change({ provider: "system", environmentId: null, model: "", voice: "" });
                     else {
                       const [provider, ...rest] = value.split(":");
                       const environment = environments.find(
@@ -912,7 +1080,7 @@ export function ReadAloudSettingsSection() {
                 autoSpeakOnComplete !== "off" && settings.provider === "off"
                   ? { provider: "system" as const, environmentId: null, model: "", voice: "" }
                   : {};
-              change({ autoSpeakOnComplete, ...providerPatch });
+              change({ autoSpeakOnComplete, ...providerPatch }, { stopPlayback: false });
             }}
           >
             <SelectTrigger size="sm" aria-label={gt`Auto-speak on completion`}>
@@ -942,7 +1110,8 @@ export function ReadAloudSettingsSection() {
               <Select
                 value={settings.autoSpeakScope}
                 onValueChange={(value) => {
-                  if (value) change({ autoSpeakScope: value as AutoSpeakScope });
+                  if (value)
+                    change({ autoSpeakScope: value as AutoSpeakScope }, { stopPlayback: false });
                 }}
               >
                 <SelectTrigger size="sm" aria-label={gt`Auto-speak scope`}>
@@ -970,12 +1139,15 @@ export function ReadAloudSettingsSection() {
               <Switch
                 aria-label={gt`Speak approval and input alerts`}
                 checked={settings.autoSpeakAlerts}
-                onCheckedChange={(autoSpeakAlerts) => change({ autoSpeakAlerts })}
+                onCheckedChange={(autoSpeakAlerts) =>
+                  change({ autoSpeakAlerts }, { stopPlayback: false })
+                }
               />
             }
           />
         </>
       )}
+      {settingsScope !== null ? <VoiceCompanionModelRow /> : null}
       {settings.provider === "off" ? null : (
         <>
           {prepared && localModels.length > 0 && (

@@ -4,8 +4,9 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { isThreadPoppedOut } from "../threadPopoutStore";
+import { isElementOfAnyWindow } from "./ownerWindow";
 
-export type TerminalFocusOwner = "drawer" | "right-panel";
+export type TerminalFocusOwner = "drawer" | "right-panel" | "floating";
 
 /** `doc` is the window to ask about: each thread pop-out has its own focus. */
 export function getTerminalFocusOwner(doc: Document = document): TerminalFocusOwner | null {
@@ -13,8 +14,12 @@ export function getTerminalFocusOwner(doc: Document = document): TerminalFocusOw
   if (!(activeElement instanceof HTMLElement)) return null;
   if (!activeElement.isConnected) return null;
   const owner = activeElement.closest<HTMLElement>("[data-terminal-owner]")?.dataset.terminalOwner;
-  if (owner === "drawer" || owner === "right-panel") return owner;
+  if (owner === "drawer" || owner === "right-panel" || owner === "floating") return owner;
   return null;
+}
+
+export function isEventInsideFloatingTui(target: EventTarget | null): boolean {
+  return isElementOfAnyWindow(target) && target.closest("[data-floating-tui-window]") !== null;
 }
 
 export function isTerminalFocused(doc: Document = document): boolean {

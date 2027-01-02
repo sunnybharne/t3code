@@ -6,23 +6,70 @@ const WAVEFORM_BAR_COUNT = 24;
 const WAVEFORM_BAR_IDS = Array.from({ length: WAVEFORM_BAR_COUNT }, (_, index) => String(index));
 const WAVEFORM_REST_SCALE = 0.2;
 
-export const VoiceWaveform = memo(function VoiceWaveform(props: { level: number }) {
+function paintWaveformBars(
+  levels: ReadonlyArray<number>,
+  bars: ReadonlyArray<HTMLSpanElement | null>,
+  reducedMotion: boolean,
+) {
+  bars.forEach((bar, index) => {
+    if (!bar) return;
+    const level = levels[index] ?? 0;
+    bar.style.opacity = String(0.3 + level * 0.55);
+    bar.style.transform = `scaleY(${reducedMotion ? 0.4 : Math.max(WAVEFORM_REST_SCALE, level)})`;
+  });
+}
+
+function advanceWaveformBars(
+  levels: Array<number>,
+  bars: ReadonlyArray<HTMLSpanElement | null>,
+  nextLevel: number,
+  reducedMotion: boolean,
+) {
+  levels.copyWithin(0, 1);
+  levels[levels.length - 1] = nextLevel;
+  paintWaveformBars(levels, bars, reducedMotion);
+}
+
+export const VoiceWaveform = memo(function VoiceWaveform(props: {
+  level: number;
+  active?: boolean | undefined;
+  sampleKey?: number | undefined;
+}) {
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const barsRef = useRef<Array<HTMLSpanElement | null>>([]);
   const levelsRef = useRef(Array<number>(WAVEFORM_BAR_COUNT).fill(0));
+  const lastSampleRef = useRef<{ readonly key: number; readonly level: number } | null>(null);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- updates native waveform bar styles when microphone levels arrive
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- updates native waveform bar styles when microphone or playback levels arrive
   useEffect(() => {
-    const levels = levelsRef.current;
-    levels.copyWithin(0, 1);
-    levels[levels.length - 1] = props.level;
-    barsRef.current.forEach((bar, index) => {
-      if (!bar) return;
-      const level = levels[index] ?? 0;
-      bar.style.opacity = String(0.3 + level * 0.55);
-      bar.style.transform = `scaleY(${prefersReducedMotion ? 0.4 : Math.max(WAVEFORM_REST_SCALE, level)})`;
-    });
-  }, [prefersReducedMotion, props.level]);
+    if (
+      props.sampleKey !== undefined &&
+      lastSampleRef.current?.key === props.sampleKey &&
+      lastSampleRef.current.level === props.level
+    ) {
+      paintWaveformBars(levelsRef.current, barsRef.current, prefersReducedMotion);
+      return;
+    }
+    lastSampleRef.current =
+      props.sampleKey !== undefined ? { key: props.sampleKey, level: props.level } : null;
+    advanceWaveformBars(levelsRef.current, barsRef.current, props.level, prefersReducedMotion);
+  }, [prefersReducedMotion, props.level, props.sampleKey]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- advances steady non-zero waveform levels when active without explicit sample keys
+  useEffect(() => {
+    if (
+      !props.active ||
+      props.sampleKey !== undefined ||
+      props.level <= 0 ||
+      prefersReducedMotion
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      advanceWaveformBars(levelsRef.current, barsRef.current, props.level, prefersReducedMotion);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [prefersReducedMotion, props.active, props.level, props.sampleKey]);
 
   return (
     <div

@@ -32,6 +32,7 @@ import {
   createAppleSpeechVoiceInputPlatform,
   createBrowserVoiceInputPlatform,
 } from "./browserVoiceInput";
+import { readAloudController } from "./readAloud";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
 import {
   bindAudioGrant,
@@ -371,6 +372,14 @@ export class VoiceInputSession {
       voiceInputBlocksSubmission(this.controller.currentState) &&
       this.target?.ownerKey !== target.ownerKey;
     if (busyElsewhere) return Promise.resolve();
+    const currentPhase = this.controller.currentState.phase;
+    const readAloudStatus = readAloudController.getSnapshot().status;
+    if (
+      (currentPhase === "idle" || currentPhase === "error") &&
+      (readAloudStatus === "loading" || readAloudStatus === "playing")
+    ) {
+      readAloudController.stop();
+    }
     this.pendingSubmission = null;
     this.target = target;
     this.onSpeechStatus = onSpeechStatus;

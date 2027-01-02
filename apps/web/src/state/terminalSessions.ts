@@ -194,7 +194,13 @@ export function attachedTerminalSessionAtom(
   terminal: TerminalAttachInput | null,
 ): Atom.Atom<TerminalSessionState> {
   if (environmentId === null || terminal === null) return EMPTY_TERMINAL_SESSION_ATOM;
-  return attachedTerminalSessionFamily(JSON.stringify([environmentId, terminal]));
+  const { command, args, ...rest } = terminal;
+  const launchInput: TerminalAttachInput = {
+    ...rest,
+    ...(command !== undefined ? { command } : {}),
+    ...(args !== undefined ? { args } : {}),
+  };
+  return attachedTerminalSessionFamily(JSON.stringify([environmentId, launchInput]));
 }
 
 const NO_KNOWN_TERMINAL_SESSIONS_ATOM = Atom.make<ReadonlyArray<KnownTerminalSession> | null>(null);

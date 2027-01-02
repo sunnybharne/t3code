@@ -102,8 +102,16 @@ export function ReadAloudSection() {
     readAloudController.getSnapshot,
   );
   const change = (patch: Partial<ReadAloudSettings>) => {
-    readAloudController.stop();
-    const readAloud = { ...settings, ...patch };
+    const normalizedPatch: Partial<ReadAloudSettings> =
+      patch.provider === "off" ? { ...patch, autoSpeakOnComplete: "off" } : patch;
+    const onlyAutoSpeakSettings = Object.keys(normalizedPatch).every(
+      (field) =>
+        field === "autoSpeakOnComplete" ||
+        field === "autoSpeakScope" ||
+        field === "autoSpeakAlerts",
+    );
+    if (!onlyAutoSpeakSettings) readAloudController.stop();
+    const readAloud = { ...settings, ...normalizedPatch };
     if (
       readAloud.provider !== settings.provider ||
       readAloud.environmentId !== settings.environmentId

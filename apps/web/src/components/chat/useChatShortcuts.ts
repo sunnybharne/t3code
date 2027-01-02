@@ -16,7 +16,11 @@ import {
   preventRepeatedTerminalCloseShortcut,
   preventTerminalCloseShortcut,
 } from "../../lib/terminalCloseShortcut";
-import { getTerminalFocusOwner, type TerminalFocusOwner } from "../../lib/terminalFocus";
+import {
+  getTerminalFocusOwner,
+  isEventInsideFloatingTui,
+  type TerminalFocusOwner,
+} from "../../lib/terminalFocus";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import { isRightPanelShortcutBlockedByContextMenu } from "../../shortcuts/rightPanelShortcuts";
 import type { BranchToolbarHandle } from "../BranchToolbar";
@@ -215,7 +219,10 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     return true;
   };
   const handleShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (isElementOfAnyWindow(event.target) && event.target.closest("[data-keybinding-capture]")) {
+    if (
+      (isElementOfAnyWindow(event.target) && event.target.closest("[data-keybinding-capture]")) ||
+      isEventInsideFloatingTui(event.target)
+    ) {
       return;
     }
     const doc = eventDocument(event);
@@ -306,6 +313,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
   const handleEscape = useEffectEvent((event: KeyboardEvent) => {
     if (
       event.key !== "Escape" ||
+      isEventInsideFloatingTui(event.target) ||
       (!embedded && !input.enabled) ||
       event.defaultPrevented ||
       event.isComposing ||
@@ -332,7 +340,12 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
     event.stopPropagation();
   });
   const handleSideChatShortcut = useEffectEvent((event: KeyboardEvent, pane: HTMLElement) => {
-    if (event.defaultPrevented || isCommandPaletteOpen(view)) return;
+    if (
+      event.defaultPrevented ||
+      isCommandPaletteOpen(view) ||
+      isEventInsideFloatingTui(event.target)
+    )
+      return;
     if (sideChatOwnerFor(event.target) !== pane || !isSideChatCommandTarget(event.target)) return;
     if (handleFindShortcut(event)) return;
     const command = resolveChatShortcutCommand(event, input.keybindings, input.scriptKeybindings, {

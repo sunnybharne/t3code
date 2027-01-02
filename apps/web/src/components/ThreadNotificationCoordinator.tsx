@@ -98,6 +98,18 @@ const NOTHING_ANNOUNCED: ThreadNotificationObservation = {
   backgroundWake: false,
 };
 
+function willAutoSpeakEvent(
+  readAloud: ClientSettings["readAloud"],
+  kind: ThreadNotificationKind,
+  isActiveThread: boolean,
+): boolean {
+  if (readAloud.autoSpeakOnComplete === "off" || readAloud.provider === "off") return false;
+  if (kind === "input" && !readAloud.autoSpeakAlerts) return false;
+  if (readAloud.autoSpeakScope === "background" && isActiveThread) return false;
+  if (readAloud.autoSpeakScope === "active" && !isActiveThread) return false;
+  return true;
+}
+
 interface WatchedEnvironment {
   unsubscribe: () => void;
   previous: Map<ThreadId, NotificationState>;
@@ -274,6 +286,41 @@ export function startThreadNotifications(
   // leaves an empty banner with no click target. Let the user open or dismiss it.
   const clearOnFocus = macDesktop ? clearBadge : clearPending;
 
+  const isActiveThreadFor = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) =>
+    (document.visibilityState === "visible" &&
+      document.hasFocus() &&
+      isOnScreen(environmentId, thread)) ||
+    isThreadPopoutFocused({ environmentId, threadId: thread.id });
+
+  const maybeAutoSpeak = (
+    environmentId: EnvironmentId,
+    state: NotificationState,
+    kind: ThreadNotificationKind,
+  ): boolean => {
+    const { thread, status } = state;
+    if (
+      !inProjectScope(environmentId, thread) ||
+      registry
+        .get(environmentThreadShells.hiddenThreadKeysAtom)
+        .has(threadKey({ environmentId, threadId: thread.id }))
+    ) {
+      return false;
+    }
+    const { readAloud } = getClientSettings();
+    const isActiveThread = isActiveThreadFor(environmentId, thread);
+    if (!willAutoSpeakEvent(readAloud, kind, isActiveThread)) return false;
+    voiceCompanionController.enqueueAutoSpeak({
+      environmentId,
+      threadId: thread.id,
+      threadTitle: thread.title,
+      runId: thread.latestRun?.runId ?? null,
+      status,
+      kind,
+      isActiveThread,
+    });
+    return true;
+  };
+
   const present = (
     environmentId: EnvironmentId,
     state: NotificationState,
@@ -288,23 +335,10 @@ export function startThreadNotifications(
         .has(threadKey({ environmentId, threadId: thread.id }))
     )
       return;
-    const { notificationMode, inAppNotificationsEnabled, notificationsOnlyWhenNeeded, readAloud } =
+    const { notificationMode, inAppNotificationsEnabled, notificationsOnlyWhenNeeded } =
       getClientSettings();
     const threadRef = { environmentId, threadId: thread.id };
-    if (readAloud.autoSpeakOnComplete !== "off") {
-      const isActiveThread =
-        (document.visibilityState === "visible" && isOnScreen(environmentId, thread)) ||
-        isThreadPopoutFocused(threadRef);
-      voiceCompanionController.enqueueAutoSpeak({
-        environmentId,
-        threadId: thread.id,
-        threadTitle: thread.title,
-        runId: thread.latestRun?.runId ?? null,
-        status,
-        kind,
-        isActiveThread,
-      });
-    }
+    const willAutoSpeak = maybeAutoSpeak(environmentId, state, kind);
     // Only when needed quiets sounds and system notifications for finished turns; toasts are their own setting.
     const mode =
       kind === "completion" &&
@@ -323,7 +357,7 @@ export function startThreadNotifications(
               : status === "request"
                 ? m(msg("Guest request"))
                 : m(msg("Input needed"));
-    if (hasNotificationSound(mode)) {
+    if (!willAutoSpeak && hasNotificationSound(mode)) {
       void playNotificationSound(kind, () =>
         hasNotificationSound(getClientSettings().notificationMode),
       );
@@ -535,9 +569,14 @@ export function startThreadNotifications(
         void getMessages().then((m) => {
           if (watched.get(environmentId) !== entry) return;
           const current = entry.previous.get(threadId);
-          if (current && visitedAtMs(current.thread) <= visitedAtMs(state.thread)) {
-            present(environmentId, state, kind, m);
+          if (!current) return;
+          if (visitedAtMs(current.thread) > visitedAtMs(state.thread)) {
+            if (getClientSettings().readAloud.autoSpeakScope !== "background") {
+              maybeAutoSpeak(environmentId, state, kind);
+            }
+            return;
           }
+          present(environmentId, state, kind, m);
         });
       }),
     };
@@ -611,39 +650,46 @@ export function startThreadNotifications(
 
   // Listeners that only exist for some notification modes, rebuilt when the mode changes.
   let appliedMode: ClientSettings["notificationMode"] | null = null;
-  let appliedAutoSpeak: ClientSettings["readAloud"]["autoSpeakOnComplete"] | null = null;
-  let stopModeListeners = () => {};
+  let appliedAudioUnlock = false;
+  let stopNotificationModeListeners = () => {};
+  let stopAudioUnlockListeners = () => {};
   const applyMode = () => {
     const { notificationMode: nextMode, readAloud } = getClientSettings();
-    const nextAutoSpeak = readAloud.autoSpeakOnComplete;
-    if (nextMode === appliedMode && nextAutoSpeak === appliedAutoSpeak) return;
-    appliedMode = nextMode;
-    appliedAutoSpeak = nextAutoSpeak;
-    stopModeListeners();
-    clearPending();
-    const stops: Array<() => void> = [];
-    if (hasDesktopNotifications(nextMode)) {
-      const unsubscribeBadgeClear = window.desktopBridge?.onNotificationBadgeClear(clearOnFocus);
-      window.addEventListener("focus", clearOnFocus);
-      stops.push(() => {
-        unsubscribeBadgeClear?.();
-        window.removeEventListener("focus", clearOnFocus);
-        clearPending();
-      });
+    const prevMode = appliedMode;
+    const needsAudioUnlock =
+      hasNotificationSound(nextMode) || readAloud.autoSpeakOnComplete !== "off";
+    if (nextMode !== prevMode) {
+      appliedMode = nextMode;
+      stopNotificationModeListeners();
+      clearPending();
+      if (hasDesktopNotifications(nextMode)) {
+        const unsubscribeBadgeClear = window.desktopBridge?.onNotificationBadgeClear(clearOnFocus);
+        window.addEventListener("focus", clearOnFocus);
+        stopNotificationModeListeners = () => {
+          unsubscribeBadgeClear?.();
+          window.removeEventListener("focus", clearOnFocus);
+          clearPending();
+        };
+      } else {
+        stopNotificationModeListeners = () => {};
+      }
     }
-    if (hasNotificationSound(nextMode) || nextAutoSpeak !== "off") {
-      // Electron's default autoplay policy needs no gesture, unlike browsers.
-      if (window.desktopBridge) unlockNotificationAudio();
-      document.addEventListener("pointerdown", unlockNotificationAudio);
-      document.addEventListener("keydown", unlockNotificationAudio);
-      stops.push(() => {
-        document.removeEventListener("pointerdown", unlockNotificationAudio);
-        document.removeEventListener("keydown", unlockNotificationAudio);
-      });
+    if (needsAudioUnlock !== appliedAudioUnlock) {
+      appliedAudioUnlock = needsAudioUnlock;
+      stopAudioUnlockListeners();
+      if (needsAudioUnlock) {
+        // Electron's default autoplay policy needs no gesture, unlike browsers.
+        if (window.desktopBridge) unlockNotificationAudio();
+        document.addEventListener("pointerdown", unlockNotificationAudio);
+        document.addEventListener("keydown", unlockNotificationAudio);
+        stopAudioUnlockListeners = () => {
+          document.removeEventListener("pointerdown", unlockNotificationAudio);
+          document.removeEventListener("keydown", unlockNotificationAudio);
+        };
+      } else {
+        stopAudioUnlockListeners = () => {};
+      }
     }
-    stopModeListeners = () => {
-      for (const stop of stops) stop();
-    };
   };
 
   const syncProjectScope = () => {
@@ -710,7 +756,8 @@ export function startThreadNotifications(
     unsubscribePanel();
     for (const entry of watched.values()) entry.unsubscribe();
     watched.clear();
-    stopModeListeners();
+    stopNotificationModeListeners();
+    stopAudioUnlockListeners();
     closeToasts(() => true);
   };
 }

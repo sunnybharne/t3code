@@ -98,15 +98,106 @@ export type SpeechPlayback = {
 // Voices that have reported a word, so their later speech is spoken in one piece.
 const wordReportingVoices = new Set<string>();
 
-/**
- * Speech by a platform engine that queues what it is given. Engines need not report the words they
- * speak, so until `voice` has reported one its text is queued by sentence: the sentences finished
- * then tell where it is. `speakPiece` queues one piece and reports back on it.
- */
-export function createSystemSpeech(input: {
+/** Default piece ceiling when chunking system speech to avoid Chromium's ~15s utterance hang. */
+export const DEFAULT_SYSTEM_SPEECH_MAX_PIECE_LENGTH = 220;
+
+const SYSTEM_SPEECH_CLAUSE_BREAK = /[,;:—–](?=\s)|[，、；：]/gu;
+const SYSTEM_SPEECH_WHITESPACE = /\s/;
+
+interface SystemSpeechPiece {
+  readonly start: number;
+  readonly end: number;
+}
+
+function splitSystemSpeechPieces(
+  text: string,
+  fromOffset: number,
+  maxPieceLength: number,
+): ReadonlyArray<SystemSpeechPiece> {
+  const startAt = Math.max(0, Math.min(fromOffset, text.length));
+  if (startAt >= text.length) return [];
+  const sentenceEnds = readAloudSentenceEnds(text).filter((end) => end > startAt);
+  const pieces: SystemSpeechPiece[] = [];
+  const bounded = Number.isFinite(maxPieceLength) && maxPieceLength > 0;
+  const limit = bounded ? Math.max(1, Math.floor(maxPieceLength)) : Infinity;
+  const minClauseOffset = bounded ? Math.floor(limit * 0.4) : 0;
+
+  let sentenceStart = startAt;
+  for (const sentenceEnd of sentenceEnds) {
+    let cursor = sentenceStart;
+    sentenceStart = sentenceEnd;
+
+    while (cursor < sentenceEnd) {
+      while (cursor < sentenceEnd && SYSTEM_SPEECH_WHITESPACE.test(text.charAt(cursor))) cursor++;
+      if (cursor >= sentenceEnd) break;
+
+      let trimmedEnd = sentenceEnd;
+      while (trimmedEnd > cursor && SYSTEM_SPEECH_WHITESPACE.test(text.charAt(trimmedEnd - 1))) {
+        trimmedEnd--;
+      }
+      if (trimmedEnd <= cursor) break;
+
+      if (trimmedEnd - cursor <= limit) {
+        pieces.push({ start: cursor, end: trimmedEnd });
+        break;
+      }
+
+      const limitEnd = cursor + limit;
+      let splitEnd = 0;
+
+      // Prefer a clause boundary in the latter portion of the window for natural cadence.
+      const clauseWindow = text.slice(cursor, Math.min(trimmedEnd, limitEnd + 1));
+      for (const match of clauseWindow.matchAll(SYSTEM_SPEECH_CLAUSE_BREAK)) {
+        const end = match.index + match[0].length;
+        if (end <= limit && end >= minClauseOffset) splitEnd = cursor + end;
+      }
+
+      if (splitEnd <= cursor) {
+        if (SYSTEM_SPEECH_WHITESPACE.test(text.charAt(limitEnd))) {
+          let wordEnd = limitEnd;
+          while (wordEnd > cursor && SYSTEM_SPEECH_WHITESPACE.test(text.charAt(wordEnd - 1))) {
+            wordEnd--;
+          }
+          if (wordEnd > cursor) splitEnd = wordEnd;
+        } else {
+          for (let index = limitEnd - 1; index > cursor; index--) {
+            if (SYSTEM_SPEECH_WHITESPACE.test(text.charAt(index))) {
+              let wordEnd = index;
+              while (wordEnd > cursor && SYSTEM_SPEECH_WHITESPACE.test(text.charAt(wordEnd - 1))) {
+                wordEnd--;
+              }
+              if (wordEnd > cursor) {
+                splitEnd = wordEnd;
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      if (splitEnd <= cursor) {
+        splitEnd = limitEnd;
+        if (splitEnd > cursor + 1 && /[\uD800-\uDBFF]/.test(text.charAt(splitEnd - 1))) {
+          splitEnd--;
+        }
+      }
+
+      pieces.push({ start: cursor, end: splitEnd });
+      cursor = splitEnd;
+    }
+  }
+
+  return pieces;
+}
+
+export interface SystemSpeechInput {
   readonly text: string;
   /** Identifies the voice among those of this device. */
   readonly voice: string;
+  /** Speak bounded sentence/clause pieces one at a time instead of coalescing into one utterance. */
+  readonly chunkBySentence?: boolean | undefined;
+  /** Maximum UTF-16 length of each spoken piece; enables bounded piece-by-piece speech when set. */
+  readonly maxPieceLength?: number | undefined;
   readonly speakPiece: (
     text: string,
     events: {
@@ -115,16 +206,105 @@ export function createSystemSpeech(input: {
       readonly onError: (error: Error) => void;
     },
   ) => void;
-}) {
+}
+
+/**
+ * Speech by a platform engine that queues what it is given. Engines need not report the words they
+ * speak, so until `voice` has reported one its text is queued by sentence: the sentences finished
+ * then tell where it is. When `chunkBySentence` or `maxPieceLength` is set, bounded pieces are
+ * spoken one at a time so engines that hang on long utterances stay responsive.
+ */
+export function createSystemSpeech(input: SystemSpeechInput) {
   const { text, voice } = input;
   const finished = Promise.withResolvers<void>();
   const listeners = new Set<(word: SpokenWord | null) => void>();
+  const useBoundedPieces =
+    input.chunkBySentence === true ||
+    (input.maxPieceLength !== undefined && input.maxPieceLength > 0);
+  const maxPieceLength =
+    input.maxPieceLength !== undefined && input.maxPieceLength > 0
+      ? input.maxPieceLength
+      : DEFAULT_SYSTEM_SPEECH_MAX_PIECE_LENGTH;
   let offset = 0;
   let generation = 0;
+  const currentPosition = () =>
+    offset >= text.length ? text.length : spokenWordAt(text, offset).start;
   return {
-    /** Speaks from the current position to the end. */
-    speak: () => {
+    /** Speaks from `fromOffset` (or the current word/sentence position) to the end. */
+    speak: (fromOffset?: number) => {
       const current = ++generation;
+      if (fromOffset !== undefined) {
+        offset = Math.max(0, Math.min(fromOffset, text.length));
+      }
+      const startOffset = currentPosition();
+      offset = startOffset;
+      if (startOffset >= text.length) {
+        finished.resolve();
+        return;
+      }
+
+      if (useBoundedPieces) {
+        const pieces = splitSystemSpeechPieces(text, startOffset, maxPieceLength);
+        if (pieces.length === 0) {
+          offset = text.length;
+          finished.resolve();
+          return;
+        }
+        offset = pieces[0]!.start;
+        let draining = false;
+        let pendingIndex: number | null = null;
+        const speakIndex = (nextIndex: number) => {
+          pendingIndex = nextIndex;
+          if (draining) return;
+          draining = true;
+          try {
+            while (pendingIndex !== null) {
+              const index = pendingIndex;
+              pendingIndex = null;
+              if (current !== generation) return;
+              const piece = pieces[index];
+              if (!piece) {
+                offset = text.length;
+                finished.resolve();
+                return;
+              }
+              let pieceSettled = false;
+              input.speakPiece(text.slice(piece.start, piece.end), {
+                onWord: (charIndex) => {
+                  if (current !== generation || pieceSettled) return;
+                  wordReportingVoices.add(voice);
+                  const clamped = Math.max(0, Math.min(charIndex, piece.end - piece.start));
+                  offset = piece.start + clamped;
+                  const word = spokenWordAt(text, offset);
+                  for (const listener of listeners) listener(word);
+                },
+                onDone: () => {
+                  if (current !== generation || pieceSettled) return;
+                  pieceSettled = true;
+                  const following = pieces[index + 1];
+                  if (!following) {
+                    offset = text.length;
+                    finished.resolve();
+                    return;
+                  }
+                  offset = following.start;
+                  speakIndex(index + 1);
+                },
+                onError: (error) => {
+                  if (current !== generation || pieceSettled) return;
+                  pieceSettled = true;
+                  finished.reject(error);
+                },
+              });
+            }
+          } finally {
+            draining = false;
+          }
+        };
+        speakIndex(0);
+        return;
+      }
+
       let queuedTo = offset;
       const ends = wordReportingVoices.has(voice)
         ? [text.length]
@@ -132,23 +312,28 @@ export function createSystemSpeech(input: {
       const queue = (end: number) => {
         const start = queuedTo;
         queuedTo = end;
+        let pieceSettled = false;
         input.speakPiece(text.slice(start, end), {
           onWord: (charIndex) => {
-            if (current !== generation) return;
+            if (current !== generation || pieceSettled) return;
             wordReportingVoices.add(voice);
-            offset = start + charIndex;
+            const clamped = Math.max(0, Math.min(charIndex, end - start));
+            offset = start + clamped;
             const word = spokenWordAt(text, offset);
             for (const listener of listeners) listener(word);
             if (queuedTo < text.length) queue(text.length);
           },
           onDone: () => {
-            if (current !== generation) return;
+            if (current !== generation || pieceSettled) return;
+            pieceSettled = true;
             offset = end;
             if (end === text.length) finished.resolve();
             else if (queuedTo === end) for (const next of ends.slice(1)) queue(next);
           },
           onError: (error) => {
-            if (current === generation) finished.reject(error);
+            if (current !== generation || pieceSettled) return;
+            pieceSettled = true;
+            finished.reject(error);
           },
         });
       };
@@ -161,7 +346,7 @@ export function createSystemSpeech(input: {
     finish: () => finished.resolve(),
     fail: (error: Error) => finished.reject(error),
     finished: finished.promise,
-    position: () => spokenWordAt(text, offset).start,
+    position: currentPosition,
     words: (listener: (word: SpokenWord | null) => void) => {
       listeners.add(listener);
       return () => {

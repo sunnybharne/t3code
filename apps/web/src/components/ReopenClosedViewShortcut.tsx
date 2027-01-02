@@ -22,7 +22,7 @@ import { effectiveShortcutsForCommand, resolveShortcutCommand } from "../keybind
 import { isEditableFocused } from "../lib/editableFocus";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { isPreviewFocused } from "../lib/previewFocus";
-import { isTerminalFocused } from "../lib/terminalFocus";
+import { isEventInsideFloatingTui, isTerminalFocused } from "../lib/terminalFocus";
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import {
   planNextReopen,
@@ -378,7 +378,9 @@ export function ReopenClosedViewShortcut() {
         event.defaultPrevented ||
         isCommandPaletteOpen() ||
         useClosedViewStore.getState().entries.length === 0 ||
-        (event.target instanceof HTMLElement && event.target.closest("[data-keybinding-capture]"))
+        (event.target instanceof HTMLElement &&
+          event.target.closest("[data-keybinding-capture]")) ||
+        isEventInsideFloatingTui(event.target)
       )
         return;
       const command = resolveShortcutCommand(event, keybindings, {

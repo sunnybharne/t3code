@@ -197,6 +197,7 @@
     "./state/unstarted-thread-model": "./src/state/unstartedThreadModel.ts",
     "./state/issue-trackers": "./src/state/issueTrackers.ts",
     "./state/source-control": "./src/state/sourceControl.ts",
+    "./state/status-bar": "./src/state/statusBar.ts",
     "./state/terminal": "./src/state/terminal.ts",
     "./state/threads": "./src/state/threads.ts",
     "./state/thread-activity-announcement": "./src/state/threadActivityAnnouncement.ts",
@@ -311,7 +312,12 @@
     "./composer-editor/inline-context-references": "./src/composerEditor/inlineContextReferences.ts",
     "./composer-editor/selection": "./src/composerEditor/selection.ts",
     "./composer-editor/attachment-insertion": "./src/composerEditor/attachmentInsertion.ts",
-    "./composer-editor/markdown-math": "./src/composerEditor/markdownMath.ts"
+    "./composer-editor/markdown-math": "./src/composerEditor/markdownMath.ts",
+    "./subagent-graph/types": "./src/subagentGraph/types.ts",
+    "./subagent-graph/themes": "./src/subagentGraph/themes.ts",
+    "./subagent-graph/graph-data": "./src/subagentGraph/graphData.ts",
+    "./subagent-graph/physics": "./src/subagentGraph/physics.ts",
+    "./subagent-graph/adapter": "./src/subagentGraph/adapter.ts"
   },
   "dependencies": {
     "@pierre/diffs": "catalog:",

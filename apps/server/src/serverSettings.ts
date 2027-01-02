@@ -319,6 +319,7 @@ const NULLABLE_MODEL_SELECTION_KEYS = [
   "sourceControlWriterModelSelection",
   "reviewGuideModelSelection",
   "speechPostProcessingModelSelection",
+  "voiceCompanionModelSelection",
 ] as const satisfies ReadonlyArray<keyof ServerSettings>;
 
 const PROJECT_MODEL_SELECTION_KEYS = [
@@ -1056,6 +1057,8 @@ const ATOMIC_SETTINGS_KEYS: ReadonlySet<string> = new Set([
   "providerHealthRefreshInterval",
   "sourceControlWriterModelSelection",
   "reviewGuideModelSelection",
+  "speechPostProcessingModelSelection",
+  "voiceCompanionModelSelection",
   "textGenerationModelSelection",
   "fallbackModelSelection",
   "subagentModelSelection",

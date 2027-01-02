@@ -382,6 +382,8 @@ interface TerminalSessionState {
   runtimeEnv: Record<string, string> | null;
   /** Inherited variables the shell must not see, such as an instance secret that did not resolve. */
   runtimeUnsetEnv: ReadonlyArray<string>;
+  command: string | null;
+  args: ReadonlyArray<string>;
   stopOnSettle: boolean;
   startupError: string | null;
 }
@@ -464,7 +466,21 @@ function normalizeChildCommandName(raw: string, platform: NodeJS.Platform): stri
   return withoutExe.length > 0 ? withoutExe : null;
 }
 
+function commandWireLabel(command: string): string | null {
+  const trimmed = command.trim().replace(/[\\/]+$/g, "");
+  if (trimmed.length === 0) return null;
+  const base = (trimmed.split(/[\\/]/).at(-1) ?? trimmed).trim();
+  const withoutExe = base.toLowerCase().endsWith(".exe") ? base.slice(0, -4) : base;
+  return withoutExe.length > 0 ? truncateTerminalWireLabel(withoutExe) : null;
+}
+
 function terminalWireLabel(session: TerminalSessionState): string {
+  if (session.command !== null) {
+    const commandLabel = commandWireLabel(session.command);
+    if (commandLabel !== null) {
+      return commandLabel;
+    }
+  }
   if (session.hasRunningSubprocess && session.childCommandLabel) {
     const trimmed = session.childCommandLabel.trim();
     if (trimmed.length > 0) {
@@ -931,6 +947,72 @@ const resolveShellCandidates = Effect.fn("terminal.resolveShellCandidates")(func
     shellCandidateFromCommand("sh", platform),
   ]);
 });
+
+function resolveDirectCommandCandidates(
+  command: string,
+  args: ReadonlyArray<string>,
+  platform: NodeJS.Platform,
+): ReadonlyArray<ShellCandidate> {
+  const launchArgs = [...args];
+  // Windows node-pty checks the exact file name on PATH without appending .exe.
+  if (platform === "win32" && !/[:.\\/]/.test(command)) {
+    return [
+      { shell: `${command}.exe`, args: launchArgs },
+      { shell: command, args: launchArgs },
+    ];
+  }
+  return [{ shell: command, args: launchArgs }];
+}
+
+const isPtySpawnError = Schema.is(PtyAdapter.PtySpawnError);
+
+function directCommandSpawnFailureDetail(error: PtyAdapter.PtySpawnError): string | null {
+  let current: unknown = error;
+  const seen = new Set<unknown>();
+  let fallbackAdapterMessage: string | null = null;
+  while (current !== undefined && current !== null && !seen.has(current)) {
+    seen.add(current);
+    if (isPtySpawnError(current)) {
+      if (current.adapter !== "terminal-manager") {
+        fallbackAdapterMessage = current.message;
+      }
+      current = current.cause;
+      continue;
+    }
+    if (current instanceof Error) {
+      const trimmed = current.message.trim();
+      if (trimmed.length > 0) return trimmed;
+      current = current.cause;
+      continue;
+    }
+    if (typeof current === "string") {
+      const trimmed = current.trim();
+      return trimmed.length > 0 ? trimmed : null;
+    }
+    if (typeof current === "object" && "message" in current) {
+      const message = (current as { message?: unknown }).message;
+      if (typeof message === "string" && message.trim().length > 0) {
+        return message.trim();
+      }
+    }
+    break;
+  }
+  return fallbackAdapterMessage;
+}
+
+function formatDirectCommandStartupError(
+  command: string,
+  error: PtyAdapter.PtySpawnError | Cause.TimeoutError,
+): string {
+  if (Cause.isTimeoutError(error)) {
+    return `Failed to launch '${command}': timed out while resolving executable.`;
+  }
+  const detail = directCommandSpawnFailureDetail(error);
+  if (detail !== null) {
+    return `Failed to launch '${command}': ${detail}`;
+  }
+  return `Failed to launch '${command}': executable not found in PATH or not executable.`;
+}
 
 function isRetryableShellSpawnError(error: PtyAdapter.PtySpawnError): boolean {
   const queue: unknown[] = [error];
@@ -2221,6 +2303,31 @@ function normalizedRuntimeEnv(
   const entries = Object.entries(env);
   if (entries.length === 0) return null;
   return Object.fromEntries(entries.toSorted(([left], [right]) => left.localeCompare(right)));
+}
+
+function normalizedLaunchCommand(command: string | undefined): string | null {
+  const trimmed = command?.trim();
+  return trimmed && trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizedLaunchArgs(
+  command: string | null,
+  args: ReadonlyArray<string> | undefined,
+): ReadonlyArray<string> {
+  if (command === null || !args || args.length === 0) return [];
+  return [...args];
+}
+
+function launchCommandDiffers(
+  session: Pick<TerminalSessionState, "command" | "args">,
+  nextCommand: string | null,
+  nextArgs: ReadonlyArray<string>,
+): boolean {
+  return (
+    session.command !== nextCommand ||
+    session.args.length !== nextArgs.length ||
+    session.args.some((arg, index) => arg !== nextArgs[index])
+  );
 }
 
 interface TerminalManagerOptions {
@@ -3715,6 +3822,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       "terminal.id": session.terminalId,
       "terminal.event_type": eventType,
       "terminal.cwd": input.cwd,
+      ...(session.command !== null ? { "terminal.command": session.command } : {}),
     });
 
     const startingAt = yield* nowIso;
@@ -3746,15 +3854,18 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       increment(terminalSessionsTotal, { lifecycle: eventType }).pipe(
         Effect.andThen(
           Effect.gen(function* () {
-            const shellCandidates = yield* resolveShellCandidates(
-              shellResolver,
-              platform,
-              baseEnv,
-              session.runtimeEnv?.T3CODE_TERMINAL_SHELL ?? baseEnv.T3CODE_TERMINAL_SHELL,
-            ).pipe(
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              withShellPreparationTimeout,
-            );
+            const shellCandidates =
+              session.command !== null
+                ? resolveDirectCommandCandidates(session.command, session.args, platform)
+                : yield* resolveShellCandidates(
+                    shellResolver,
+                    platform,
+                    baseEnv,
+                    session.runtimeEnv?.T3CODE_TERMINAL_SHELL ?? baseEnv.T3CODE_TERMINAL_SHELL,
+                  ).pipe(
+                    Effect.provideService(FileSystem.FileSystem, fileSystem),
+                    withShellPreparationTimeout,
+                  );
             const terminalEnv = createTerminalSpawnEnv(
               baseEnv,
               session.runtimeEnv,
@@ -3861,7 +3972,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
     {
       const error = startResult.failure;
-      const message = error.message;
+      const message =
+        session.command !== null
+          ? formatDirectCommandStartupError(session.command, error)
+          : error.message;
       if (ptyProcess) {
         yield* startKillEscalation(ptyProcess, session.threadId, session.terminalId);
       } else {
@@ -3901,6 +4015,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         threadId: session.threadId,
         terminalId: session.terminalId,
         cause: error,
+        ...(session.command !== null ? { command: session.command } : {}),
         ...(startedShell ? { shell: startedShell } : {}),
       });
     }
@@ -4211,6 +4326,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       );
       const cols = input.cols ?? DEFAULT_OPEN_COLS;
       const rows = input.rows ?? DEFAULT_OPEN_ROWS;
+      const command = normalizedLaunchCommand(input.command);
+      const args = normalizedLaunchArgs(command, input.args);
       const session: TerminalSessionState = {
         threadId: input.threadId,
         terminalId,
@@ -4247,6 +4364,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         childCommandLabel: null,
         runtimeEnv: normalizedRuntimeEnv(input.env),
         runtimeUnsetEnv: normalizedRuntimeUnsetEnv(input.unsetEnv, platform),
+        command,
+        args,
         stopOnSettle: input.stopOnSettle ?? false,
         startupError: null,
       };
@@ -4288,10 +4407,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       liveSession.runtimeUnsetEnv.join("\0") !== nextRuntimeUnsetEnv.join("\0");
     const nextWorktreePath =
       input.worktreePath !== undefined ? (input.worktreePath ?? null) : liveSession.worktreePath;
+    const nextCommand = normalizedLaunchCommand(input.command);
+    const nextArgs = normalizedLaunchArgs(nextCommand, input.args);
     const launchContextChanged =
       liveSession.cwd !== input.cwd ||
       runtimeEnvChanged ||
-      liveSession.worktreePath !== nextWorktreePath;
+      liveSession.worktreePath !== nextWorktreePath ||
+      launchCommandDiffers(liveSession, nextCommand, nextArgs);
 
     if (launchContextChanged) {
       yield* stopProcess(liveSession);
@@ -4299,6 +4421,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       liveSession.worktreePath = nextWorktreePath;
       liveSession.runtimeEnv = nextRuntimeEnv;
       liveSession.runtimeUnsetEnv = nextRuntimeUnsetEnv;
+      liveSession.command = nextCommand;
+      liveSession.args = nextArgs;
       liveSession.history.clear();
       liveSession.pendingHistoryControlSequence = "";
       liveSession.pendingProcessEvents = [];
@@ -4310,6 +4434,8 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       liveSession.runtimeEnv = nextRuntimeEnv;
       liveSession.runtimeUnsetEnv = nextRuntimeUnsetEnv;
       liveSession.worktreePath = nextWorktreePath;
+      liveSession.command = nextCommand;
+      liveSession.args = nextArgs;
       liveSession.history.clear();
       liveSession.pendingHistoryControlSequence = "";
       liveSession.pendingProcessEvents = [];
@@ -4403,8 +4529,16 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const session = existing.value;
     const targetCols = input.cols ?? session.cols;
     const targetRows = input.rows ?? session.rows;
+    const requestedCommand = normalizedLaunchCommand(input.command);
+    const requestedArgs = normalizedLaunchArgs(requestedCommand, input.args);
+    const requestedCommandChanged =
+      requestedCommand !== null && launchCommandDiffers(session, requestedCommand, requestedArgs);
 
-    if (!input.resume && !session.process && input.cwd && input.restartIfNotRunning === true) {
+    if (
+      !input.resume &&
+      input.cwd &&
+      ((!session.process && input.restartIfNotRunning === true) || requestedCommandChanged)
+    ) {
       const resolvedInput = yield* resolveLaunchInputEnvironment({
         ...input,
         terminalId,

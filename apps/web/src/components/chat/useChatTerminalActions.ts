@@ -424,27 +424,29 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       toggleTerminalVisibility();
     },
     "terminal.previous": ({ terminalFocusOwner }) => {
-      if (!activeThreadRef || !terminalFocusOwner) return false;
+      if (!activeThreadRef || !terminalFocusOwner || terminalFocusOwner === "floating")
+        return false;
       return cycleThreadTerminal(activeThreadRef, terminalFocusOwner, "previous");
     },
     "terminal.next": ({ terminalFocusOwner }) => {
-      if (!activeThreadRef || !terminalFocusOwner) return false;
+      if (!activeThreadRef || !terminalFocusOwner || terminalFocusOwner === "floating")
+        return false;
       return cycleThreadTerminal(activeThreadRef, terminalFocusOwner, "next");
     },
     "terminal.split": ({ terminalFocusOwner }) => {
-      if (!hasTerminalWriteAccess()) return false;
+      if (!hasTerminalWriteAccess() || terminalFocusOwner === "floating") return false;
       if (terminalFocusOwner === "right-panel") return void splitPanelTerminal();
       openTerminalIfClosed();
       splitTerminal();
     },
     "terminal.splitVertical": ({ terminalFocusOwner }) => {
-      if (!hasTerminalWriteAccess()) return false;
+      if (!hasTerminalWriteAccess() || terminalFocusOwner === "floating") return false;
       if (terminalFocusOwner === "right-panel") return void splitPanelTerminal("vertical");
       openTerminalIfClosed();
       splitTerminal("vertical");
     },
     "terminal.close": ({ terminalFocusOwner }) => {
-      if (!hasTerminalWriteAccess()) return false;
+      if (!hasTerminalWriteAccess() || terminalFocusOwner === "floating") return false;
       if (terminalFocusOwner === "right-panel" && activeRightPanelSurface?.kind === "terminal") {
         requestClosePanelTerminal(activeRightPanelSurface.activeTerminalId);
         return;
@@ -452,7 +454,7 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
       if (terminalUiState.terminalOpen) requestCloseTerminal(terminalUiState.activeTerminalId);
     },
     "terminal.new": ({ terminalFocusOwner }) => {
-      if (!hasTerminalWriteAccess()) return false;
+      if (!hasTerminalWriteAccess() || terminalFocusOwner === "floating") return false;
       if (terminalFocusOwner === "right-panel") return void addTerminalSurface();
       openTerminalIfClosed();
       createNewTerminal();

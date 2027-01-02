@@ -28,7 +28,7 @@ export function playbackLevels(audio: HTMLAudioElement, listener: (level: number
   const stop = () => {
     clearInterval(timer);
     source?.disconnect();
-    void meter?.context.close();
+    void meter?.context.close().catch(() => {});
     for (const track of stream?.getTracks() ?? []) track.stop();
     stream = meter = source = bound = null;
   };
@@ -37,6 +37,9 @@ export function playbackLevels(audio: HTMLAudioElement, listener: (level: number
       const context = new AudioContext();
       meter = { context, analyser: context.createAnalyser() };
       meter.analyser.fftSize = SAMPLES;
+    }
+    if (meter.context.state === "suspended") {
+      void meter.context.resume().catch(() => {});
     }
     if (track !== bound) {
       source?.disconnect();
@@ -59,9 +62,10 @@ export function playbackLevels(audio: HTMLAudioElement, listener: (level: number
       stream ??= capture.call(audio);
       const track = stream.getAudioTracks().findLast((entry) => entry.readyState === "live");
       if (track) analyser = analyserFor(track);
-    } catch (error) {
+    } catch {
+      if (level) listener((level = 0));
       stop();
-      throw error;
+      return;
     }
     if (!analyser) {
       if (level) listener((level = 0));

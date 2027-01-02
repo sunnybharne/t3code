@@ -522,6 +522,14 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("right side panel diff changes browser resize size every all threads")],
   },
   {
+    id: "show-bottom-status-bar",
+    title: msg("Bottom status bar"),
+    to: "/settings/appearance",
+    searchTerms: [
+      msg("footer status bar workspace path branch mode model context window usage bottom"),
+    ],
+  },
+  {
     id: "project-grouping",
     title: msg("Project grouping"),
     to: "/settings/general",
@@ -733,6 +741,13 @@ const SETTINGS_ROWS = [
       msg({ context: "noun, a sample of the voice" })`Preview`,
       msg("Word timing"),
     ],
+  },
+  {
+    id: "voice-companion-model",
+    title: msg("Voice Companion model"),
+    to: "/settings/voice",
+    scope: "environment",
+    searchTerms: [msg("voice companion briefing summary model helium antigravity ai")],
   },
   {
     id: "voice-microphone",
@@ -1969,6 +1984,7 @@ const SETTINGS_SUBSECTIONS = {
       "setting-appearance-contrast",
       "setting-glass-opacity",
       "shared-panel-width",
+      "show-bottom-status-bar",
       "chat-width",
       "html-preview-width",
       "thread-details-items",

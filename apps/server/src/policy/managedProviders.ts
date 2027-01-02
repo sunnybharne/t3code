@@ -430,6 +430,12 @@ export function makeManagedProviders(
       )
         ? settings.speechPostProcessingModelSelection
         : null,
+      voiceCompanionModelSelection: allowedSelection(
+        settings,
+        settings.voiceCompanionModelSelection,
+      )
+        ? settings.voiceCompanionModelSelection
+        : null,
     };
     cache.set(settings, result);
     return result;

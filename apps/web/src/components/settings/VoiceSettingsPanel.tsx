@@ -1588,6 +1588,7 @@ export function VoiceSettingsPanel() {
         "speech-post-processing-model":
           cleanupEnabled && settingsScope ? undefined : "speech-post-processing",
         "speech-correction-word": cleanupEnabled ? undefined : "speech-post-processing",
+        "voice-companion-model": settingsScope ? undefined : "read-aloud",
       }}
     >
       <SettingsSection {...subsection("voice-transcription")}>

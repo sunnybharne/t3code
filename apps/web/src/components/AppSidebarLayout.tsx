@@ -27,7 +27,7 @@ import {
 } from "../keybindings";
 import { isEditableFocused } from "../lib/editableFocus";
 import { isPreviewFocused } from "../lib/previewFocus";
-import { isTerminalFocused } from "../lib/terminalFocus";
+import { isEventInsideFloatingTui, isTerminalFocused } from "../lib/terminalFocus";
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import { navigateHistory } from "../navigationHistory";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
@@ -48,6 +48,9 @@ import ThreadSidebar from "./Sidebar";
 import { ThreadVoiceCompanionSheet } from "./voice/ThreadVoiceCompanionSheet";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { getMainAppHref, isAppModalPage, isSidebarUtilityPage } from "./sidebar/mainAppLocation";
+import { FloatingTuiWindowHost } from "./floatingTool/FloatingTuiWindowHost";
+import { AppBottomStatusBar } from "./statusBar/AppBottomStatusBar";
+import { BottomStatusBarDockedContext } from "./statusBar/statusBarContext";
 import { toggleMultiChatView, useMultiChatStore } from "../multiChatStore";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
 import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
@@ -66,6 +69,7 @@ import {
   SidebarTrigger,
   useMobileSidebarSheetMounted,
   useSidebar,
+  useSidebarMobile,
   useSidebarVisibility,
 } from "./ui/sidebar";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -243,7 +247,7 @@ let heldUndoKey: string | null = null;
 // undo handler consumes the key.
 function registerThreadUndoCommands(
   router: AnyRouter,
-  readSidebarVisible: () => boolean,
+  readUndoNoticeVisible: () => boolean,
 ): () => void {
   const threadSidebarShown = () => !isAppModalPage(router.state.location.pathname);
   const unregister = registerCommands(
@@ -271,10 +275,10 @@ function registerThreadUndoCommands(
               terminalFocus: isTerminalFocused(),
               previewFocus: isPreviewFocused(),
               ...readRoutePanelsOpen(router),
-              // A collapsed sidebar hides the notice, so text fields keep their own undo.
+              // A hidden notice means text fields keep their own undo.
               editableFocus:
                 isEditableFocused(event.target) &&
-                !(readSidebarVisible() && threadUndoClaimsShortcut()),
+                !(readUndoNoticeVisible() && threadUndoClaimsShortcut()),
               modelPickerOpen: isModelPickerOpen(),
             }),
           },
@@ -306,6 +310,7 @@ function registerThreadUndoCommands(
 function registerMultiChatShortcut(router: AnyRouter): () => void {
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.repeat || event.isComposing) return;
+    if (isEventInsideFloatingTui(event.target)) return;
     if (isKeybindingCaptureTarget(event) || isCommandPaletteOpen() || isTerminalFocused()) return;
     const isMod = isMacPlatform(navigator.platform)
       ? event.metaKey && !event.ctrlKey
@@ -331,8 +336,12 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   const readSidebarVisible = () =>
     shellElement.closest('[data-slot="sidebar-wrapper"]')?.getAttribute("data-sidebar-state") ===
     "expanded";
+  const readStatusBarVisible = () =>
+    shellElement.closest('[data-app-status-bar="on"]') !== null &&
+    window.matchMedia("(min-width: 768px)").matches;
+  const readUndoNoticeVisible = () => readSidebarVisible() || readStatusBarVisible();
   const disposers = [
-    registerThreadUndoCommands(router, readSidebarVisible),
+    registerThreadUndoCommands(router, readUndoNoticeVisible),
     registerNavigationHistoryCommands(router),
     registerWorkspaceFocusCommands(router),
     registerPullRequestsEscapeCommand(router),
@@ -347,12 +356,16 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   };
 }
 
-function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
+function SidebarControl({
+  showSidebar,
+  wrappedOpen,
+}: {
+  readonly showSidebar: boolean;
+  readonly wrappedOpen: boolean;
+}) {
   const gt = useGT();
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
-  // Wrapped fills the window under the dialogs, where this control would sit on top of it.
-  const wrappedOpen = useLocation({ select: (location) => location.pathname === "/wrapped" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const { toggleSidebar } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
@@ -369,6 +382,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
     if (!showSidebar) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
+      if (isEventInsideFloatingTui(event.target)) return;
       if (
         event.target instanceof HTMLElement &&
         event.target.closest("[data-keybinding-capture]")
@@ -451,6 +465,21 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   );
 }
 
+function BottomStatusBarDockedScope({
+  enabled,
+  children,
+}: {
+  readonly enabled: boolean;
+  readonly children: ReactNode;
+}) {
+  const { isMobile } = useSidebarMobile();
+  return (
+    <BottomStatusBarDockedContext value={enabled && !isMobile}>
+      {children}
+    </BottomStatusBarDockedContext>
+  );
+}
+
 export function AppSidebarLayout({
   children,
   showSidebar = true,
@@ -479,6 +508,10 @@ export function AppSidebarLayout({
   const viewportWidth = useSyncExternalStore(subscribeToViewportWidth, readViewportWidth);
   const [brandWidth, setBrandWidth] = useState(0);
   const interfaceFontSize = useClientSettings((settings) => settings.fontSizeInterface);
+  const showBottomStatusBar = useClientSettings((settings) => settings.showBottomStatusBar);
+  // Wrapped fills the window under the dialogs, where chrome controls and the status bar would sit on top.
+  const wrappedOpen = useLocation({ select: (location) => location.pathname === "/wrapped" });
+  const statusBarVisible = showSidebar && showBottomStatusBar && !wrappedOpen;
   const sidebarMinimumWidth = resolveThreadSidebarMinimumWidth(brandWidth, interfaceFontSize);
   const sidebarMaximumWidth = resolveThreadSidebarMaximumWidth(viewportWidth, sidebarMinimumWidth);
   const resetSidebarWidth = () => {
@@ -510,45 +543,52 @@ export function AppSidebarLayout({
   return (
     <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
       <SidebarProvider
-        className="h-dvh! min-h-0!"
+        className="h-dvh! min-h-0! flex-col overflow-hidden"
+        data-app-status-bar={statusBarVisible ? "on" : undefined}
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
         data-window-fullscreen={isWindowFullscreen ? "" : undefined}
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >
-        {showSidebar ? (
-          <>
-            <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
-            <Sidebar
-              side="left"
-              collapsible="offcanvas"
-              data-app-sidebar=""
-              {...sidebarArea}
-              role="navigation"
-              aria-label={threadsLabel}
-              resizable={{
-                collapseOnResize: true,
-                maxWidth: sidebarMaximumWidth,
-                minWidth: sidebarMinimumWidth,
-                shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
-                  nextWidth <= currentWidth ||
-                  wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
-                storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
-                onResize: setSidebarWidth,
-              }}
-              style={windowControlsInsetStyle}
-            >
-              {threadSidebar}
-              <SidebarRail onDoubleClick={resetSidebarWidth} />
-            </Sidebar>
-          </>
-        ) : null}
-        {children}
-        <ThreadVoiceCompanionSheet />
-        <BackgroundThreadAnnouncer />
-        <RecentThreadSwitcher />
-        <SidebarControl showSidebar={showSidebar} />
-        {isElectron ? <HistorySwipeNavigation /> : null}
+        <BottomStatusBarDockedScope enabled={statusBarVisible}>
+          <div className="flex min-h-0 min-w-0 w-full flex-1">
+            {showSidebar ? (
+              <>
+                <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
+                <Sidebar
+                  side="left"
+                  collapsible="offcanvas"
+                  data-app-sidebar=""
+                  {...sidebarArea}
+                  role="navigation"
+                  aria-label={threadsLabel}
+                  resizable={{
+                    collapseOnResize: true,
+                    maxWidth: sidebarMaximumWidth,
+                    minWidth: sidebarMinimumWidth,
+                    shouldAcceptWidth: ({ currentWidth, nextWidth, wrapper }) =>
+                      nextWidth <= currentWidth ||
+                      wrapper.clientWidth - nextWidth >= THREAD_MAIN_CONTENT_MIN_WIDTH,
+                    storageKey: THREAD_SIDEBAR_WIDTH_STORAGE_KEY,
+                    onResize: setSidebarWidth,
+                  }}
+                  style={windowControlsInsetStyle}
+                >
+                  {threadSidebar}
+                  <SidebarRail onDoubleClick={resetSidebarWidth} />
+                </Sidebar>
+              </>
+            ) : null}
+            {children}
+          </div>
+          {statusBarVisible ? <AppBottomStatusBar isElectron={isElectron} /> : null}
+          <FloatingTuiWindowHost />
+          <ThreadVoiceCompanionSheet />
+          <BackgroundThreadAnnouncer />
+          <RecentThreadSwitcher />
+          <SidebarControl showSidebar={showSidebar} wrappedOpen={wrappedOpen} />
+          {isElectron ? <HistorySwipeNavigation /> : null}
+        </BottomStatusBarDockedScope>
       </SidebarProvider>
     </PanelAnimationSuppressionProvider>
   );

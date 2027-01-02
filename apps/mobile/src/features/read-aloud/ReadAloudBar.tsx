@@ -1,9 +1,11 @@
+import { useNavigation } from "@react-navigation/native";
 import { isVoiceCompanionPlaybackId } from "@t3tools/client-runtime/voice-companion";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { READ_ALOUD_SPEEDS } from "@t3tools/contracts/readAloud";
 import { useGT } from "gt-react-native";
 import { memo, useEffect, useSyncExternalStore } from "react";
-import { Pressable, View } from "react-native";
+import { Keyboard, Pressable, View } from "react-native";
 import Animated, {
   Easing,
   FadeInDown,
@@ -27,6 +29,7 @@ import { alertReadAloudError } from "./ReadAloudButton";
 import { useReadAloudSettings } from "./useReadAloudSettings";
 import { readAloudController } from "./playback";
 import { getReadAloudAway, scrollToReadAloud, subscribeReadAloudAway } from "./readAloudFollow";
+import { mobileVoiceCompanionController } from "./voiceCompanion";
 
 // The same meter as web's player: newest level on the right, bars resting at a fifth.
 const WAVEFORM_BAR_COUNT = 24;
@@ -49,10 +52,19 @@ export function ReadAloudBar(props: {
     readAloudController.subscribe,
     readAloudController.getSnapshot,
   );
+  const companion = useSyncExternalStore(
+    mobileVoiceCompanionController.subscribe,
+    mobileVoiceCompanionController.getSnapshot,
+  );
   const id = state.id;
+  const isCompanion = isVoiceCompanionPlaybackId(id);
+  const matchesCompanionThread =
+    isCompanion &&
+    (companion.speakingThreadRef === null ||
+      (companion.speakingThreadRef.environmentId === props.environmentId &&
+        companion.speakingThreadRef.threadId === props.threadId));
   const matchesThread =
-    id?.startsWith(`${props.environmentId}:${props.threadId}:`) === true ||
-    isVoiceCompanionPlaybackId(id);
+    id?.startsWith(`${props.environmentId}:${props.threadId}:`) === true || matchesCompanionThread;
   if (
     !id ||
     !matchesThread ||
@@ -65,7 +77,15 @@ export function ReadAloudBar(props: {
       entering={FadeInDown.duration(180)}
       exiting={FadeOut.duration(120)}
     >
-      <ReadAloudBarControls id={id} status={state.status} />
+      <ReadAloudBarControls
+        id={id}
+        status={state.status}
+        environmentId={props.environmentId}
+        threadId={props.threadId}
+        isCompanion={isCompanion}
+        speakingLabel={companion.speakingLabel}
+        speakingThreadRef={companion.speakingThreadRef}
+      />
     </Animated.View>
   );
 }
@@ -73,9 +93,15 @@ export function ReadAloudBar(props: {
 function ReadAloudBarControls(props: {
   readonly id: string;
   readonly status: "loading" | "playing" | "paused";
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+  readonly isCompanion: boolean;
+  readonly speakingLabel: string | null;
+  readonly speakingThreadRef: ScopedThreadRef | null;
 }) {
-  const { id, status } = props;
+  const { id, status, isCompanion, speakingLabel, speakingThreadRef } = props;
   const gt = useGT();
+  const navigation = useNavigation();
   const savePreferences = useAtomCommand(saveMobilePreferences);
   const settings = useReadAloudSettings();
   const away = useSyncExternalStore(subscribeReadAloudAway, getReadAloudAway);
@@ -90,20 +116,41 @@ function ReadAloudBarControls(props: {
     });
   }, [levels]);
 
-  const reportError = () => alertReadAloudError(id, gt`Could not read aloud`);
+  const reportError = () =>
+    alertReadAloudError(id, isCompanion ? gt`Could not speak update` : gt`Could not read aloud`);
   const changeSpeed = (speed: number) => {
     if (speed === settings.speed) return;
     void savePreferences({ readAloud: { ...settings, speed } });
     void readAloudController.setSpeed(speed)?.then(reportError);
   };
+  const openCompanion = () => {
+    const target = speakingThreadRef ?? {
+      environmentId: props.environmentId,
+      threadId: props.threadId,
+    };
+    Keyboard.dismiss();
+    navigation.navigate("ThreadVoiceCompanion", {
+      environmentId: target.environmentId,
+      threadId: target.threadId,
+      ...(speakingLabel ? { threadTitle: speakingLabel } : {}),
+    });
+  };
   const speedFormat = new Intl.NumberFormat(useFormattingLocale());
   const speedLabel = gt`${{ speed: speedFormat.format(settings.speed) }}×`;
+  const companionLabel =
+    status === "loading"
+      ? gt`Preparing update…`
+      : status === "paused"
+        ? gt`Paused`
+        : speakingLabel
+          ? gt`Voice Companion: ${{ label: speakingLabel }}`
+          : gt`Voice Companion`;
 
   return (
     <ComposerSurface animateLayout={false} style={BAR_SHAPE}>
       <View
         accessibilityRole="toolbar"
-        accessibilityLabel={gt`Read aloud`}
+        accessibilityLabel={isCompanion ? gt`Voice Companion` : gt`Read aloud`}
         className="h-11 flex-row items-center"
       >
         {status === "loading" ? (
@@ -127,7 +174,32 @@ function ReadAloudBarControls(props: {
         )}
         {/* What it is doing; the way back to the word read takes its place once scrolled away. */}
         <View className="min-w-0 flex-1 flex-row items-center">
-          {away?.id === id ? (
+          {isCompanion ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt`${{ label: companionLabel }}. Ask follow-up`}
+              className="h-11 min-w-0 flex-1 justify-center active:opacity-70"
+              onPress={openCompanion}
+            >
+              <View className="min-w-0 flex-row items-center gap-1">
+                <SymbolView
+                  name="headphones"
+                  size={12}
+                  tintColorClassName="accent-primary-text"
+                  type="monochrome"
+                />
+                <Text
+                  className="min-w-0 shrink font-t3-medium text-xs text-foreground"
+                  numberOfLines={1}
+                >
+                  {companionLabel}
+                </Text>
+              </View>
+              <Text className="font-t3-medium text-2xs text-primary-text" numberOfLines={1}>
+                {gt`Ask follow-up`}
+              </Text>
+            </Pressable>
+          ) : away?.id === id ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={gt`Jump to current`}
@@ -186,7 +258,13 @@ function ReadAloudBarControls(props: {
             />
           </View>
         </Menu>
-        <BarButton label={gt`Stop reading`} icon="stop.fill" onPress={readAloudController.stop} />
+        <BarButton
+          label={isCompanion ? gt`Stop Voice Companion` : gt`Stop reading`}
+          icon="stop.fill"
+          onPress={
+            isCompanion ? mobileVoiceCompanionController.stopSpeaking : readAloudController.stop
+          }
+        />
       </View>
     </ComposerSurface>
   );

@@ -231,7 +231,16 @@ export const makeAntigravityTextGeneration = Effect.fn("makeAntigravityTextGener
             const savedOptions = input.modelSelection.options;
             if (savedOptions?.length) {
               const thinking = antigravityThinkingConfig(yield* runtime.getConfigOptions);
-              const selected = savedOptions.find((option) => option.id === thinking?.id)?.value;
+              // Fall back to category matching when saved selections use `thought_level` and a runtime reports a different id.
+              const selected =
+                thinking === undefined
+                  ? undefined
+                  : (
+                      savedOptions.find((option) => option.id === thinking.id) ??
+                      (thinking.category !== undefined
+                        ? savedOptions.find((option) => option.id === thinking.category)
+                        : undefined)
+                    )?.value;
               if (
                 thinking !== undefined &&
                 typeof selected === "string" &&

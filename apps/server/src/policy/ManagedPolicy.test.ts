@@ -464,33 +464,49 @@ it.layer(layerPolicy)("ManagedPolicy.load", (it) => {
     }),
   );
 
-  it.effect("clears disallowed speech cleanup model selections under allowedDrivers", () =>
-    Effect.gen(function* () {
-      const policy = yield* loadFrom(
-        JSON.stringify({
-          schemaVersion: 1,
-          organization: "Example Corp",
-          limits: { providers: { allowedDrivers: ["codex"] } },
-        }),
-      );
-      const allowed = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4-mini" };
-      assert.isNull(
-        policy.providers.applyLimits({
-          ...DEFAULT_SERVER_SETTINGS,
-          speechPostProcessingModelSelection: {
-            instanceId: ProviderInstanceId.make("claudeAgent"),
-            model: "claude-haiku-4-5",
-          },
-        }).speechPostProcessingModelSelection,
-      );
-      assert.deepEqual(
-        policy.providers.applyLimits({
-          ...DEFAULT_SERVER_SETTINGS,
-          speechPostProcessingModelSelection: allowed,
-        }).speechPostProcessingModelSelection,
-        allowed,
-      );
-    }),
+  it.effect(
+    "clears disallowed speech cleanup and voice companion model selections under allowedDrivers",
+    () =>
+      Effect.gen(function* () {
+        const policy = yield* loadFrom(
+          JSON.stringify({
+            schemaVersion: 1,
+            organization: "Example Corp",
+            limits: { providers: { allowedDrivers: ["codex"] } },
+          }),
+        );
+        const allowed = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4-mini" };
+        const disallowed = {
+          instanceId: ProviderInstanceId.make("claudeAgent"),
+          model: "claude-haiku-4-5",
+        };
+        assert.isNull(
+          policy.providers.applyLimits({
+            ...DEFAULT_SERVER_SETTINGS,
+            speechPostProcessingModelSelection: disallowed,
+          }).speechPostProcessingModelSelection,
+        );
+        assert.deepEqual(
+          policy.providers.applyLimits({
+            ...DEFAULT_SERVER_SETTINGS,
+            speechPostProcessingModelSelection: allowed,
+          }).speechPostProcessingModelSelection,
+          allowed,
+        );
+        assert.isNull(
+          policy.providers.applyLimits({
+            ...DEFAULT_SERVER_SETTINGS,
+            voiceCompanionModelSelection: disallowed,
+          }).voiceCompanionModelSelection,
+        );
+        assert.deepEqual(
+          policy.providers.applyLimits({
+            ...DEFAULT_SERVER_SETTINGS,
+            voiceCompanionModelSelection: allowed,
+          }).voiceCompanionModelSelection,
+          allowed,
+        );
+      }),
   );
 
   it.effect(

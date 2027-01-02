@@ -342,6 +342,7 @@ export const make = Effect.gen(function* () {
       cloudMintKeyManifests: true,
       telemetryTiers: true,
       wsAckWindow: MAX_SOCKET_ACK_WINDOW,
+      terminalCommandLaunch: true,
     },
   };
 

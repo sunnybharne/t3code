@@ -4,7 +4,7 @@ import { resolveShortcutCommand, type ShortcutMatchContext } from "../keybinding
 import { isEditableFocused } from "../lib/editableFocus";
 import { eventDocument } from "../lib/ownerWindow";
 import { isPreviewFocused } from "../lib/previewFocus";
-import { isTerminalFocused } from "../lib/terminalFocus";
+import { isEventInsideFloatingTui, isTerminalFocused } from "../lib/terminalFocus";
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { primaryServerKeybindingsAtom } from "../state/server";
@@ -125,11 +125,12 @@ function runScopes(scopes: readonly CommandScope[], event: KeyboardEvent, view: 
 }
 
 function dispatchCaptureKeyDown(event: KeyboardEvent, view: Window): void {
-  if (isInsideKeybindingCapture(event.target)) return;
+  if (isInsideKeybindingCapture(event.target) || isEventInsideFloatingTui(event.target)) return;
   runScopes(captureScopes, event, view);
 }
 
 function dispatchKeyDown(event: KeyboardEvent, view: Window): void {
+  if (isEventInsideFloatingTui(event.target)) return;
   const consumed = runScopes(globalScopes, event, view) || event.defaultPrevented;
   for (const scope of observerScopes.slice()) {
     if (hears(scope, view)) scope.options.observe?.(event, consumed);

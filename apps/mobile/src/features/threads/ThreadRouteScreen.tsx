@@ -63,7 +63,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { dismissGitActionResult, useGitActionProgress } from "../../state/use-vcs-action-state";
 import { vcsEnvironment } from "../../state/vcs";
 import { LoadingScreen } from "../../components/LoadingScreen";
-import { Platform, Pressable, View } from "react-native";
+import { Keyboard, Platform, Pressable, View } from "react-native";
 import { HeaderHeightContext } from "@react-navigation/elements";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -1593,6 +1593,21 @@ function ThreadRouteContent(
     props.inspectorPresentation ? null : selectedThreadDetailRef,
   );
   const activityItems: AppBarMenuItem[] = [];
+  if (props.inspectorPresentation && selectedThread !== null && canOperateThread) {
+    activityItems.push({
+      id: "thread-voice-companion",
+      title: gt`Voice Companion`,
+      icon: "headphones",
+      onPress: () => {
+        Keyboard.dismiss();
+        navigation.navigate("ThreadVoiceCompanion", {
+          environmentId: selectedThread.environmentId,
+          threadId: selectedThread.id,
+          threadTitle: selectedThread.title,
+        });
+      },
+    });
+  }
   if (hasSubagents && !props.inspectorPresentation) {
     activityItems.push({
       id: "thread-agents",

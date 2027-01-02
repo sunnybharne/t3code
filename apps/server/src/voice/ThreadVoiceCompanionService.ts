@@ -15,6 +15,7 @@ import {
   type ThreadVoiceCompanionTurn,
 } from "@t3tools/contracts/threadVoiceCompanion";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { resolveVoiceCompanionModelSelection } from "@t3tools/shared/serverSettings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -33,10 +34,16 @@ import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 const COMPANION_RESPONSE_TIMEOUT = "60 seconds" as const;
 const BRIEFING_CACHE_TTL_MS = 10 * 60_000;
 const BRIEFING_CACHE_MAX_ENTRIES = 64;
-const MAX_RECENT_MESSAGES = 12;
+const MAX_RECENT_MESSAGES = 20;
 const MAX_LATEST_MESSAGE_CHARS = 6_000;
 const MAX_OLDER_MESSAGE_CHARS = 1_400;
+const MAX_DELEGATED_COMPLETION_MESSAGE_CHARS = 400;
 const MAX_TOTAL_CONVERSATION_CHARS = 18_000;
+const MAX_COMMAND_OUTPUT_SNIPPET_CHARS = 350;
+const MAX_TOOL_OUTPUT_SNIPPET_CHARS = 240;
+const MAX_NOTIFICATION_DETAIL_CHARS = 260;
+const MAX_SUBAGENT_RESULT_CHARS = 600;
+const MAX_SUBAGENT_PROGRESS_CHARS = 260;
 const MAX_TOOL_LINES = 30;
 const MAX_HISTORY_TURNS = 12;
 
@@ -51,6 +58,78 @@ function truncateText(text: string, maxChars: number): string {
 
 function compactLine(text: string, maxChars: number): string {
   return truncateText(text.replace(/\s+/g, " "), maxChars);
+}
+
+function compactTail(text: string, maxChars: number): string {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return "";
+  const window = trimmed.length > maxChars * 8 ? trimmed.slice(-(maxChars * 8)) : trimmed;
+  const normalized = window.replace(/\s+/g, " ").trim();
+  if (normalized.length <= maxChars && window.length === trimmed.length) return normalized;
+  const tail = normalized
+    .slice(Math.max(0, normalized.length - Math.max(0, maxChars - 1)))
+    .trimStart();
+  return `…${tail}`;
+}
+
+function formatUnknownSnippet(value: unknown, maxChars: number): string {
+  if (value === undefined || value === null) return "";
+  if (typeof value === "string") return compactLine(value, maxChars);
+  try {
+    const serialized = JSON.stringify(value);
+    return serialized ? compactLine(serialized, maxChars) : "";
+  } catch {
+    return compactLine(String(value), maxChars);
+  }
+}
+
+function turnItemOutputLength(item: OrchestrationV2TurnItem): number {
+  switch (item.type) {
+    case "command_execution":
+      return item.output?.length ?? 0;
+    case "dynamic_tool":
+      if (typeof item.output === "string") return item.output.length;
+      if (item.output !== undefined) {
+        try {
+          return JSON.stringify(item.output).length;
+        } catch {
+          return 1;
+        }
+      }
+      return 0;
+    case "assistant_message":
+    case "user_message":
+    case "reasoning":
+      return item.text.length;
+    case "proposed_plan":
+      return item.markdown.length;
+    case "notification":
+      return item.summary.length + (item.detail?.length ?? 0);
+    case "todo_list":
+      return item.steps.length;
+    case "subagent":
+      return (item.result?.length ?? 0) + (item.progress?.length ?? 0);
+    default:
+      return 0;
+  }
+}
+
+function turnItemCacheSignature(item: OrchestrationV2TurnItem | undefined): string {
+  if (!item) return "none";
+  const exitCode = item.type === "command_execution" ? String(item.exitCode ?? "") : "";
+  return `${item.id}:${item.type}:${item.status}:${exitCode}:${turnItemOutputLength(item)}:${DateTime.toEpochMillis(item.updatedAt)}`;
+}
+
+function isDelegatedCompletionMessage(message: OrchestrationV2ConversationMessage): boolean {
+  if (message.role !== "user") return false;
+  if (message.delegatedCompletion !== undefined) return true;
+  if (message.notification?.source.kind === "delegated_task") return true;
+  const trimmed = message.text.trimStart();
+  if (trimmed.startsWith('Delegated task "')) return true;
+  return (
+    message.createdBy !== "user" &&
+    (trimmed.startsWith("Delegated task ") || trimmed.startsWith("Delegated tasks "))
+  );
 }
 
 function formatThreadStatus(
@@ -71,16 +150,20 @@ function buildActivityDigest(
   pendingRequests: ReadonlyArray<OrchestrationV2RuntimeRequest>,
   subagents: ReadonlyArray<OrchestrationV2Subagent>,
 ): string {
-  const recentRunIds = new Set(runs.slice(-2).map((run) => run.id));
+  const latestRun = runs.at(-1);
+  const recentRunIds = new Set(runs.slice(-6).map((run) => run.id));
   const pendingRequestIds = new Set(pendingRequests.map((request) => request.id));
   const scopedItems =
     recentRunIds.size > 0
-      ? turnItems.filter((item) => item.runId !== null && recentRunIds.has(item.runId))
-      : turnItems.slice(-40);
+      ? turnItems.filter(
+          (item) =>
+            (item.runId !== null && recentRunIds.has(item.runId)) ||
+            (item.runId === null && item.type === "notification"),
+        )
+      : turnItems.slice(-60);
 
   const sections: string[] = [];
 
-  // Latest checklist/todo steps directly reveal what got done vs. what remains pending.
   let latestTodo: Extract<OrchestrationV2TurnItem, { type: "todo_list" }> | undefined;
   for (let index = turnItems.length - 1; index >= 0; index--) {
     const candidate = turnItems[index];
@@ -93,10 +176,15 @@ function buildActivityDigest(
     const lines = latestTodo.steps.map(
       (step) => `- [${step.status}] ${compactLine(step.text, 180)}`,
     );
-    sections.push(`Checklist / plan steps:\n${lines.join("\n")}`);
+    const heading =
+      latestRun === undefined
+        ? "Checklist / plan steps:"
+        : latestTodo.runId === latestRun.id
+          ? "Checklist / plan steps (from latest run):"
+          : "Checklist / plan steps (from an earlier run; verify against newer messages and commands):";
+    sections.push(`${heading}\n${lines.join("\n")}`);
   }
 
-  // Pending approvals or user questions.
   const pendingLines: string[] = [];
   for (const item of turnItems) {
     if (item.type === "approval_request" && pendingRequestIds.has(item.requestId)) {
@@ -113,7 +201,6 @@ function buildActivityDigest(
     sections.push(`Pending requests waiting on user:\n${pendingLines.join("\n")}`);
   }
 
-  // File edits in recent runs.
   const fileEdits = new Map<string, { additions: number; deletions: number; operation?: string }>();
   for (const item of scopedItems) {
     if (item.type !== "file_change") continue;
@@ -136,21 +223,44 @@ function buildActivityDigest(
     sections.push(`Files touched in recent run(s):\n${lines.join("\n")}`);
   }
 
-  // Command executions and errors in recent runs.
   const commandLines: string[] = [];
+  const toolLines: string[] = [];
+  const notificationLines: string[] = [];
   const errorLines: string[] = [];
   let latestPlan: string | undefined;
   for (const item of scopedItems) {
     if (item.type === "command_execution") {
       const failed =
+        item.status === "failed" ||
         item.outputIndicatesFailure === true ||
         (item.exitCode !== undefined && item.exitCode !== 0);
-      const label = compactLine(item.description ?? item.input, 160);
-      const exitLabel =
-        item.exitCode !== undefined ? `exit ${item.exitCode}` : failed ? "failed" : "ran";
-      const snippet =
-        failed && item.output ? ` (output: ${compactLine(item.output.slice(-300), 220)})` : "";
-      commandLines.push(`- [${exitLabel}] ${label}${snippet}`);
+      const commandText = item.description?.trim() ? item.description : item.input;
+      const label = compactLine(commandText, 160);
+      const statusParts = [
+        item.status,
+        ...(item.exitCode !== undefined ? [`exit ${item.exitCode}`] : []),
+        ...(failed &&
+        item.status !== "failed" &&
+        (item.exitCode === undefined || item.exitCode === 0)
+          ? ["output indicates failure"]
+          : []),
+      ];
+      const outputSnippet = item.output
+        ? compactTail(item.output, MAX_COMMAND_OUTPUT_SNIPPET_CHARS)
+        : "";
+      const snippet = outputSnippet ? ` (output: ${outputSnippet})` : "";
+      commandLines.push(`- [${statusParts.join(", ")}] ${label}${snippet}`);
+    } else if (item.type === "dynamic_tool") {
+      const label = compactLine(item.toolName ?? item.title ?? "tool", 120);
+      const outputSnippet = formatUnknownSnippet(item.output, MAX_TOOL_OUTPUT_SNIPPET_CHARS);
+      const detail = outputSnippet ? `: ${outputSnippet}` : "";
+      toolLines.push(`- [${item.status}] ${label}${detail}`);
+    } else if (item.type === "notification") {
+      const summary = compactLine(item.summary, 180);
+      const detail = item.detail?.trim()
+        ? `: ${compactLine(item.detail, MAX_NOTIFICATION_DETAIL_CHARS)}`
+        : "";
+      notificationLines.push(`- [${item.source.kind}/${item.outcome}] ${summary}${detail}`);
     } else if (item.type === "error") {
       errorLines.push(`- [${item.failure.class}] ${compactLine(item.failure.message, 260)}`);
     } else if (item.type === "system_notice" && item.level === "error") {
@@ -162,6 +272,12 @@ function buildActivityDigest(
   if (commandLines.length > 0) {
     sections.push(`Commands run:\n${commandLines.slice(-15).join("\n")}`);
   }
+  if (toolLines.length > 0) {
+    sections.push(`Tool calls:\n${toolLines.slice(-15).join("\n")}`);
+  }
+  if (notificationLines.length > 0) {
+    sections.push(`Notifications:\n${notificationLines.slice(-10).join("\n")}`);
+  }
   if (errorLines.length > 0) {
     sections.push(`Errors encountered:\n${errorLines.slice(-8).join("\n")}`);
   }
@@ -169,15 +285,14 @@ function buildActivityDigest(
     sections.push(`Latest proposed plan excerpt:\n${latestPlan}`);
   }
 
-  // Subagents activity.
   if (subagents.length > 0) {
     const lines = subagents.slice(-10).map((subagent) => {
       const status = orchestrationV2SubagentDisplayStatus(subagent);
       const label = compactLine(subagent.title ?? subagent.prompt, 120);
       const detail = subagent.result
-        ? `: ${compactLine(subagent.result, 200)}`
+        ? `: ${compactLine(subagent.result, MAX_SUBAGENT_RESULT_CHARS)}`
         : subagent.progress
-          ? `: ${compactLine(subagent.progress, 160)}`
+          ? `: ${compactLine(subagent.progress, MAX_SUBAGENT_PROGRESS_CHARS)}`
           : "";
       return `- [${status}] ${label}${detail}`;
     });
@@ -192,9 +307,7 @@ function buildConversationTranscript(
 ): string {
   const visible = messages.filter(
     (message) =>
-      !message.streaming &&
-      (message.role === "user" || message.role === "assistant") &&
-      message.text.trim().length > 0,
+      (message.role === "user" || message.role === "assistant") && message.text.trim().length > 0,
   );
   if (visible.length === 0) return "(No visible conversation messages yet.)";
 
@@ -205,14 +318,28 @@ function buildConversationTranscript(
   // Walk newest-first so the most recent exchange always keeps the largest share of context.
   for (let index = recent.length - 1; index >= 0; index--) {
     const message = recent[index]!;
+    const isDelegated = isDelegatedCompletionMessage(message);
     const isLatestExchange = index >= recent.length - 2;
     const perMessageLimit = Math.min(
       remaining,
-      isLatestExchange ? MAX_LATEST_MESSAGE_CHARS : MAX_OLDER_MESSAGE_CHARS,
+      isDelegated
+        ? MAX_DELEGATED_COMPLETION_MESSAGE_CHARS
+        : isLatestExchange
+          ? MAX_LATEST_MESSAGE_CHARS
+          : MAX_OLDER_MESSAGE_CHARS,
     );
     if (perMessageLimit < 120) break;
-    const roleLabel = message.role === "user" ? "User" : "Assistant";
-    const body = truncateText(message.text, perMessageLimit);
+    const roleLabel =
+      message.role === "user"
+        ? isDelegated
+          ? "Delegated task update"
+          : "User"
+        : message.streaming
+          ? "Assistant (still streaming)"
+          : "Assistant";
+    const body = isDelegated
+      ? compactLine(message.text, perMessageLimit)
+      : truncateText(message.text, perMessageLimit);
     const entry = `${roleLabel}:\n${body}`;
     formatted.push(entry);
     remaining -= entry.length + 2;
@@ -270,6 +397,7 @@ export function buildThreadVoiceCompanionPrompt(input: {
   const instructions = isInitialBriefing
     ? [
         "You are a smart voice companion AI inspecting a coding-agent chat thread so the user does not have to read the whole response.",
+        "Use ONLY the thread snapshot provided below. Do NOT call any tools, read files, or run commands.",
         "Give a clear, direct update of the latest state of this chat.",
         "Cover:",
         "1. What was completed or changed.",
@@ -283,6 +411,7 @@ export function buildThreadVoiceCompanionPrompt(input: {
       ]
     : [
         "You are a smart voice companion AI inspecting a coding-agent chat thread on behalf of the user.",
+        "Use ONLY the thread snapshot provided below. Do NOT call any tools, read files, or run commands.",
         "Answer the user's question directly using ONLY the chat messages, tool activity, checklist steps, errors, pending requests, and subagents below.",
         "If the chat does not contain the answer, say so clearly and briefly.",
         "Write `answer` as a clear, concise readable response for the companion panel.",
@@ -389,7 +518,9 @@ const make = Effect.gen(function* () {
     );
     const status = formatThreadStatus(latestRun, pendingRequests);
     const visibleMessages = records.messages.filter(
-      (message) => !message.streaming && (message.role === "user" || message.role === "assistant"),
+      (message) =>
+        (message.role === "user" || message.role === "assistant") &&
+        (message.text.trim().length > 0 || message.streaming),
     );
     const latestMessage = visibleMessages.at(-1);
     const question = input.question?.trim() ?? "";
@@ -397,19 +528,53 @@ const make = Effect.gen(function* () {
     const isInitialBriefing = question.length === 0 && history.length === 0;
     const nowMs = clock.currentTimeMillisUnsafe();
 
+    const lastTurnItem = records.turnItems.at(-1);
+    let mostRecentlyUpdatedTurnItem: OrchestrationV2TurnItem | undefined;
+    let maxTurnItemUpdatedAtMs = -1;
+    for (const item of records.turnItems) {
+      const updatedAtMs = DateTime.toEpochMillis(item.updatedAt);
+      if (updatedAtMs >= maxTurnItemUpdatedAtMs) {
+        maxTurnItemUpdatedAtMs = updatedAtMs;
+        mostRecentlyUpdatedTurnItem = item;
+      }
+    }
+
+    const latestRunProgress = latestRun
+      ? [
+          latestRun.id,
+          latestRun.status,
+          latestRun.activeAttemptId ?? "none",
+          String(DateTime.toEpochMillis(latestRun.requestedAt)),
+          latestRun.startedAt ? String(DateTime.toEpochMillis(latestRun.startedAt)) : "none",
+          latestRun.completedAt ? String(DateTime.toEpochMillis(latestRun.completedAt)) : "none",
+          latestRun.output?.submittedAt ?? "none",
+        ].join(":")
+      : "none";
+
     const cacheKey = [
       input.threadId,
-      latestRun?.id ?? "none",
+      input.autoBriefing === true ? "auto" : "interactive",
+      latestRunProgress,
       status,
       latestMessage?.id ?? "none",
       String(latestMessage?.text.length ?? 0),
+      latestMessage?.streaming ? "streaming" : "final",
+      latestMessage ? String(DateTime.toEpochMillis(latestMessage.updatedAt)) : "none",
+      String(records.turnItems.length),
+      turnItemCacheSignature(lastTurnItem),
+      mostRecentlyUpdatedTurnItem && mostRecentlyUpdatedTurnItem.id !== lastTurnItem?.id
+        ? turnItemCacheSignature(mostRecentlyUpdatedTurnItem)
+        : "same",
       pendingRequests.map((request) => request.id).join(","),
       records.subagents
-        .map((subagent) => `${subagent.id}:${orchestrationV2SubagentDisplayStatus(subagent)}`)
+        .map(
+          (subagent) =>
+            `${subagent.id}:${orchestrationV2SubagentDisplayStatus(subagent)}:${DateTime.toEpochMillis(subagent.updatedAt)}:${subagent.result?.length ?? 0}:${subagent.progress?.length ?? 0}`,
+        )
         .join(","),
     ].join("|");
 
-    if (isInitialBriefing) {
+    if (isInitialBriefing && input.forceRefresh !== true) {
       const cached = readCache(cacheKey, nowMs);
       if (cached) {
         return { ...cached, cached: true };
@@ -419,15 +584,17 @@ const make = Effect.gen(function* () {
     if (
       isInitialBriefing &&
       visibleMessages.length === 0 &&
+      records.turnItems.length === 0 &&
       pendingRequests.length === 0 &&
-      records.subagents.length === 0
+      records.subagents.length === 0 &&
+      latestRun === undefined
     ) {
       const generatedAt = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
       const text = `There are no updates in "${records.thread.title}" yet.`;
       return {
         threadId: records.thread.id,
         threadTitle: records.thread.title,
-        runId: latestRun?.id ?? null,
+        runId: null,
         status,
         answer: text,
         spokenText: text,
@@ -440,6 +607,7 @@ const make = Effect.gen(function* () {
       Effect.mapError((cause) => new ThreadVoiceCompanionError({ reason: "unavailable", cause })),
     );
     const resolvedSettings = resolveProjectSettings(rawSettings, records.thread.projectId).settings;
+    const modelSelection = resolveVoiceCompanionModelSelection(resolvedSettings);
     const prompt = buildThreadVoiceCompanionPrompt({
       thread: records.thread,
       projectTitle,
@@ -466,7 +634,7 @@ const make = Effect.gen(function* () {
       .generateVoiceCompanionReply({
         cwd,
         prompt,
-        modelSelection: resolvedSettings.textGenerationModelSelection,
+        modelSelection,
         projectId: records.thread.projectId,
         responseTimeout: COMPANION_RESPONSE_TIMEOUT,
       })

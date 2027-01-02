@@ -6,6 +6,7 @@ import {
   appleSystemSpeechRate,
   createReadAloudController,
   createReadAloudWarmup,
+  createSystemSpeech,
   createTimedWords,
   isAppleWebKit,
   readAloudButtonAction,
@@ -785,4 +786,74 @@ it("scales Apple system speech rates above 1x and detects Apple WebKit user agen
   ]) {
     expect(isAppleWebKit(ua)).toBe(false);
   }
+});
+
+it("speaks bounded system-speech pieces one at a time and resumes cleanly from current word or piece", async () => {
+  const text =
+    "First short sentence. The quick brown fox jumps over the lazy dog, and then runs across the green meadow. Final line.";
+  const maxPieceLength = 48;
+  const queued: Array<{
+    readonly text: string;
+    readonly events: {
+      readonly onWord: (charIndex: number) => void;
+      readonly onDone: () => void;
+      readonly onError: (error: Error) => void;
+    };
+  }> = [];
+  const heard: Array<SpokenWord | null> = [];
+  const speech = createSystemSpeech({
+    text,
+    voice: "bounded-chromium-test-voice",
+    chunkBySentence: true,
+    maxPieceLength,
+    speakPiece: (piece, events) => {
+      queued.push({ text: piece, events });
+    },
+  });
+  speech.words((word) => heard.push(word));
+  speech.speak();
+
+  expect(queued).toHaveLength(1);
+  expect(queued[0]!.text).toBe("First short sentence.");
+
+  // Even after onWord fires, bounded mode must NOT coalesce the rest of the text into one utterance.
+  queued[0]!.events.onWord(6);
+  expect(queued).toHaveLength(1);
+  expect(heard.at(-1)).toEqual({
+    start: text.indexOf("short"),
+    end: text.indexOf("short") + "short".length,
+  });
+  expect(speech.position()).toBe(text.indexOf("short"));
+
+  // Next piece is queued only when the active piece finishes, split cleanly at a clause/word boundary.
+  queued[0]!.events.onDone();
+  expect(queued).toHaveLength(2);
+  expect(queued[1]!.text.length).toBeLessThanOrEqual(maxPieceLength);
+  expect(queued[1]!.text).toBe("The quick brown fox jumps over the lazy dog,");
+  expect(speech.position()).toBe(text.indexOf("The quick"));
+
+  // Simulating a wedged Chromium pause: interrupt mid-piece and resume from the current word offset.
+  queued[1]!.events.onWord(queued[1]!.text.indexOf("fox"));
+  expect(speech.position()).toBe(text.indexOf("fox"));
+  const pausedOffset = speech.position();
+  speech.interrupt();
+  // Late events from the interrupted utterance are ignored.
+  queued[1]!.events.onDone();
+  expect(queued).toHaveLength(2);
+
+  speech.speak(pausedOffset);
+  expect(queued).toHaveLength(3);
+  expect(queued[2]!.text).toBe("fox jumps over the lazy dog,");
+
+  while (queued.at(-1)) {
+    const before = queued.length;
+    queued.at(-1)!.events.onDone();
+    if (queued.length === before) break;
+  }
+  await speech.finished;
+  for (const piece of queued) {
+    expect(piece.text.length).toBeLessThanOrEqual(maxPieceLength);
+  }
+  expect(queued.at(-1)!.text).toBe("Final line.");
+  expect(speech.position()).toBe(text.length);
 });

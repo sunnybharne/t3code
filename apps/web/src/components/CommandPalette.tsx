@@ -49,6 +49,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
+  AuthTerminalOperateScope,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
@@ -75,10 +76,13 @@ import {
   FolderGit2Icon,
   FolderIcon,
   FolderPlusIcon,
+  GitBranchIcon,
   MessageSquareDashedIcon,
   LinkIcon,
   MessageSquareIcon,
+  OrbitIcon,
   PaletteIcon,
+  PanelBottomIcon,
   RotateCcwIcon,
   SettingsIcon,
   MonitorIcon,
@@ -91,8 +95,13 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { openThreadFind } from "./chat/threadFindStore";
+import { useSubagentGraphViewStore } from "./chat/subagentGraph/subagentGraphViewStore";
+import { openOrToggleFloatingTool, useFloatingToolWindowStore } from "../floatingToolWindowStore";
+import { isVoiceCompanionPlaybackId } from "@t3tools/client-runtime/voice-companion";
+import { readAloudController } from "../speech/readAloud";
 import { voiceCompanionController } from "../speech/voiceCompanion";
 import { toggleMultiChatView, useMultiChatStore } from "../multiChatStore";
+import { useStatusBarActiveTarget } from "./statusBar/AppBottomStatusBarContext";
 import { getMainAppHref, isAppModalPage, isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
@@ -320,6 +329,16 @@ const ADD_PROJECT_ENTRY_GROUP = "add-project";
 const NEW_THREAD_IN_GROUP = "projects";
 const latestProjectOpen = new Map<DraftId | null, symbol>();
 
+function NeovimIcon({ className }: { readonly className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
+      <path d="M4 5.5 8.5 2v20L4 18.5v-13Z" fill="currentColor" fillOpacity="0.6" />
+      <path d="M15.5 2 20 5.5v13L15.5 22V2Z" fill="currentColor" fillOpacity="0.8" />
+      <path d="M4 5.5 8.5 2 20 18.5 15.5 22 4 5.5Z" fill="currentColor" />
+    </svg>
+  );
+}
+
 /** The submenu an open intent starts in; its groups resolve while rendering. */
 function openIntentView(
   intent: CommandPaletteOpenIntent | null,
@@ -499,6 +518,7 @@ function OpenCommandPaletteDialog(props: {
   }
   const clientSettings = useClientSettings(selectCommandPaletteClientSettings);
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const showBottomStatusBar = useClientSettings((settings) => settings.showBottomStatusBar);
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, {
     reportFailure: false,
   });
@@ -574,6 +594,18 @@ function OpenCommandPaletteDialog(props: {
     threadEnvironment.askVoiceCompanion.permissionAtom(activeThread?.environmentId ?? null),
   );
   const multiChatOpen = useMultiChatStore((state) => state.open);
+  const { environmentId: floatingToolEnvironmentId, gitCwd: floatingToolGitCwd } =
+    useStatusBarActiveTarget();
+  const canOperateFloatingToolTerminal = useEnvironmentScope(
+    floatingToolEnvironmentId,
+    AuthTerminalOperateScope,
+  );
+  const floatingToolHomeDirectory = useAtomValue(
+    serverEnvironment.configValueAtom(floatingToolEnvironmentId),
+    (config) => (config?.homeDirectory ? config.homeDirectory : null),
+  );
+  const floatingLazygitWindow = useFloatingToolWindowStore((state) => state.windows.lazygit);
+  const floatingNvimWindow = useFloatingToolWindowStore((state) => state.windows.nvim);
   const activeThreadReferenceCopyTarget = useActiveCopyReferenceTarget({
     panelRef: referencePanelRef,
     fallbackEnvironmentId: pathname === "/issues" ? issuesPanelEnvironmentId : null,
@@ -1812,6 +1844,18 @@ function OpenCommandPaletteDialog(props: {
         useRightPanelStore.getState().open(threadRef, "subagents");
       },
     });
+    actionItems.push({
+      kind: "action",
+      value: "action:open-thread-subagents-graph",
+      searchTerms: ["subagents", "agents", "graph", "3d", "diagram", "constellation", "topology"],
+      title: gt`Show subagents 3D graph`,
+      disabled: !hasSubagents,
+      icon: <OrbitIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useSubagentGraphViewStore.getState().setViewMode("graph");
+        useRightPanelStore.getState().open(threadRef, "subagents");
+      },
+    });
   }
 
   if (activeThread !== null && canShareActiveThreadWithGuest) {
@@ -1975,6 +2019,93 @@ function OpenCommandPaletteDialog(props: {
     run: () => updateClientSettings({ boringSidebarEnabled: !boringSidebarEnabled }),
   });
 
+  actionItems.push({
+    kind: "action",
+    value: "action:toggle-bottom-status-bar",
+    title: showBottomStatusBar ? gt`Hide bottom status bar` : gt`Show bottom status bar`,
+    searchTerms: ["toggle bottom status bar", "status bar", "footer", gt`Bottom status bar`],
+    icon: <PanelBottomIcon className={ITEM_ICON_CLASS} />,
+    run: () => updateClientSettings({ showBottomStatusBar: !showBottomStatusBar }),
+  });
+
+  const floatingLazygitCwd = floatingToolGitCwd;
+  const floatingLazygitOpen = floatingLazygitWindow?.open === true;
+  const floatingLazygitActive = floatingLazygitOpen && !floatingLazygitWindow.minimized;
+  const canLaunchFloatingLazygit =
+    floatingToolEnvironmentId !== null &&
+    canOperateFloatingToolTerminal &&
+    floatingLazygitCwd !== null;
+
+  actionItems.push({
+    kind: "action",
+    value: "action:toggle-floating-lazygit",
+    title: floatingLazygitActive
+      ? gt`Minimize Lazygit`
+      : floatingLazygitOpen
+        ? gt`Restore Lazygit`
+        : gt`Open Lazygit`,
+    description: !canOperateFloatingToolTerminal
+      ? gt`Terminal access is disabled`
+      : floatingLazygitCwd === null
+        ? gt`Open a project thread to launch Lazygit`
+        : gt`Floating Git TUI window`,
+    searchTerms: [
+      "lazygit",
+      "git",
+      "tui",
+      "floating",
+      "diff",
+      "commit",
+      "stage",
+      "branch",
+      "toggle",
+    ],
+    icon: <GitBranchIcon className={ITEM_ICON_CLASS} />,
+    disabled: !canLaunchFloatingLazygit,
+    run: async () => {
+      if (floatingToolEnvironmentId === null || floatingLazygitCwd === null) return;
+      openOrToggleFloatingTool({
+        tool: "lazygit",
+        environmentId: floatingToolEnvironmentId,
+        cwd: floatingLazygitCwd,
+      });
+    },
+  });
+
+  const floatingNvimCwd = floatingToolGitCwd ?? floatingToolHomeDirectory;
+  const floatingNvimOpen = floatingNvimWindow?.open === true;
+  const floatingNvimActive = floatingNvimOpen && !floatingNvimWindow.minimized;
+  const canLaunchFloatingNvim =
+    floatingToolEnvironmentId !== null &&
+    canOperateFloatingToolTerminal &&
+    floatingNvimCwd !== null;
+
+  actionItems.push({
+    kind: "action",
+    value: "action:toggle-floating-neovim",
+    title: floatingNvimActive
+      ? gt`Minimize Neovim`
+      : floatingNvimOpen
+        ? gt`Restore Neovim`
+        : gt`Open Neovim`,
+    description: !canOperateFloatingToolTerminal
+      ? gt`Terminal access is disabled`
+      : floatingNvimCwd === null
+        ? gt`Open a project thread to launch Neovim`
+        : gt`Floating Neovim editor window`,
+    searchTerms: ["neovim", "nvim", "vim", "editor", "tui", "floating", "toggle"],
+    icon: <NeovimIcon className={ITEM_ICON_CLASS} />,
+    disabled: !canLaunchFloatingNvim,
+    run: async () => {
+      if (floatingToolEnvironmentId === null || floatingNvimCwd === null) return;
+      openOrToggleFloatingTool({
+        tool: "nvim",
+        environmentId: floatingToolEnvironmentId,
+        cwd: floatingNvimCwd,
+      });
+    },
+  });
+
   if (environments.some((environment) => environment.serverConfig !== null)) {
     actionItems.push({
       kind: "action",
@@ -2099,11 +2230,25 @@ function OpenCommandPaletteDialog(props: {
       description: gt`Ask the Voice Companion AI what was done and what was not done`,
       icon: <AudioLinesIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
-        await voiceCompanionController.requestBriefing(
-          scopeThreadRef(activeThread.environmentId, activeThread.id),
-          activeThread.title,
-          { speak: true },
-        );
+        const ref = scopeThreadRef(activeThread.environmentId, activeThread.id);
+        await voiceCompanionController.requestBriefing(ref, activeThread.title, {
+          speak: true,
+          forceRefresh: true,
+        });
+        const sessionError = voiceCompanionController.getSession(ref).error;
+        const readAloud = readAloudController.getSnapshot();
+        const speechError =
+          readAloud.status === "error" && isVoiceCompanionPlaybackId(readAloud.id)
+            ? readAloud.error
+            : null;
+        const failure = sessionError ?? speechError;
+        if (failure) {
+          toastManager.add({
+            type: "error",
+            title: gt`Could not speak update`,
+            description: failure,
+          });
+        }
       },
     });
   }

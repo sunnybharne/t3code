@@ -50,6 +50,7 @@ import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
+import { useBottomStatusBarDocked } from "../statusBar/statusBarContext";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -220,10 +221,12 @@ function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
 }
 
 function SidebarUtilityItem({
+  compact = false,
   icon,
   label,
   onClick,
 }: {
+  compact?: boolean;
   icon: ReactNode;
   label: string;
   onClick: () => void;
@@ -233,7 +236,12 @@ function SidebarUtilityItem({
     <SidebarMenuItem className="min-w-0 *:max-w-full">
       <SharedTooltipTrigger
         render={
-          <SidebarMenuButton aria-label={label} onClick={onClick} size="icon">
+          <SidebarMenuButton
+            aria-label={label}
+            className={compact ? "size-7" : undefined}
+            onClick={onClick}
+            size="icon"
+          >
             {icon}
           </SidebarMenuButton>
         }
@@ -243,7 +251,11 @@ function SidebarUtilityItem({
   );
 }
 
-const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+const SidebarUtilityMenu = memo(function SidebarUtilityMenu({
+  docked = false,
+}: {
+  docked?: boolean;
+}) {
   const navigate = useNavigate();
   const navigateToMainApp = useNavigateToMainApp();
   const gt = useGT();
@@ -296,10 +308,16 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
 
   return (
     // Keep room for undo and updates at the minimum sidebar width.
-    <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
+    <SidebarMenu
+      className={
+        docked
+          ? "w-auto flex-row items-center"
+          : "flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6"
+      }
+    >
       {isOnUtilityPage ? (
-        <SidebarMenuItem className="min-w-0 flex-1">
-          <SidebarMenuButton onClick={handleBackClick}>
+        <SidebarMenuItem className={docked ? "min-w-0" : "min-w-0 flex-1"}>
+          <SidebarMenuButton onClick={handleBackClick} size={docked ? "sm" : "default"}>
             <ArrowLeftIcon />
             <span>
               <T>Back</T>
@@ -309,6 +327,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
       ) : (
         <>
           <SidebarUtilityItem
+            compact={docked}
             icon={
               <>
                 <SettingsIcon />
@@ -325,6 +344,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           />
           {pullRequestsSupported && !hiddenEntries.includes("pullRequests") ? (
             <SidebarUtilityItem
+              compact={docked}
               icon={<PullRequestGlyph.pullRequest />}
               label={gt`Pull requests`}
               onClick={handlePullRequestsClick}
@@ -332,6 +352,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           ) : null}
           {issuesSupported && !hiddenEntries.includes("issues") ? (
             <SidebarUtilityItem
+              compact={docked}
               icon={<IssueGlyph.issue />}
               label={gt({ context: "sidebar link to the list of issues" })`Issues`}
               onClick={handleIssuesClick}
@@ -339,12 +360,14 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
           ) : null}
           {!hiddenEntries.includes("usage") ? (
             <SidebarUtilityItem
+              compact={docked}
               icon={<ChartNoAxesColumnIcon />}
               label={gt`Usage`}
               onClick={handleUsageClick}
             />
           ) : null}
           <SidebarUtilityItem
+            compact={docked}
             icon={
               <>
                 <GiftIcon />
@@ -368,11 +391,40 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
   );
 });
 
+export const SidebarDockedFooterControls = memo(function SidebarDockedFooterControls({
+  isElectron,
+}: {
+  isElectron: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex shrink-0 items-center gap-0.5 [&_[data-size=icon]]:size-7 [&_[data-slot=sidebar-menu-item][aria-hidden]]:min-w-36",
+        isElectron && "[-webkit-app-region:no-drag]",
+      )}
+    >
+      <SidebarUtilityMenu docked />
+    </div>
+  );
+});
+
 export const SidebarChromeFooter = memo(function SidebarChromeFooter({
   isElectron,
 }: {
   isElectron: boolean;
 }) {
+  const dockedInStatusBar = useBottomStatusBarDocked();
+  const { isMobile } = useSidebarMobile();
+
+  if (dockedInStatusBar && !isMobile) {
+    return (
+      <SidebarFooter className="@container empty:hidden">
+        <SidebarProviderUpdatePill />
+        <SidebarUpdateArchitectureWarning />
+      </SidebarFooter>
+    );
+  }
+
   return (
     <SidebarFooter className="@container">
       {/* Half the footer's gap: the icon buttons below already have space above their icons. */}

@@ -11,6 +11,7 @@ import { msg, part, plural, T, useGT, useLocale, useMessages } from "gt-react-na
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { readAloudController } from "../read-aloud/playback";
+import { isVoiceCompanionPlaybackId } from "@t3tools/client-runtime/voice-companion";
 import { ReadAloudButton } from "../read-aloud/ReadAloudButton";
 import { ReadAloudMarkdownText } from "../read-aloud/ReadAloudMarkdownText";
 import {
@@ -3731,7 +3732,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   );
   useFocusEffect(
     useCallback(() => {
-      if (readAloudController.getSnapshot().id && !readsHere()) readAloudController.stop();
+      const id = readAloudController.getSnapshot().id;
+      if (id && !readsHere() && !isVoiceCompanionPlaybackId(id)) readAloudController.stop();
     }, [readsHere]),
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Closing the thread stops its reading, which outlives the screen otherwise.

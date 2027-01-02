@@ -294,6 +294,32 @@ export function AppearanceSettingsPanel() {
         />
 
         <SettingsRow
+          {...searchableSetting("show-bottom-status-bar")}
+          description={gt`Show a compact bottom status bar with navigation shortcuts, active status, system load, credits, and usage limits.`}
+          resetAction={
+            settings.showBottomStatusBar !== DEFAULT_UNIFIED_SETTINGS.showBottomStatusBar ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset bottom status bar to default`}
+                onClick={() =>
+                  updateSettings({
+                    showBottomStatusBar: DEFAULT_UNIFIED_SETTINGS.showBottomStatusBar,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.showBottomStatusBar}
+              onCheckedChange={(checked) =>
+                updateSettings({ showBottomStatusBar: Boolean(checked) })
+              }
+              aria-label={gt`Show bottom status bar`}
+            />
+          }
+        />
+
+        <SettingsRow
           {...searchableSetting("chat-width")}
           description={gt`Set how wide messages and the composer can grow on large screens.`}
           resetAction={

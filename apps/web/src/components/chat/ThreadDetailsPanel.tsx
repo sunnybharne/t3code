@@ -28,6 +28,7 @@ import {
 } from "./ThreadDetailsUsage";
 import { ThreadDetailsSystemLoadCard } from "./ThreadDetailsSystemLoadCard";
 import { ThreadDetailsWeeklyLimitsCard } from "./ThreadDetailsWeeklyLimitsCard";
+import { useBottomStatusBarDocked } from "../statusBar/statusBarContext";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
 import type { TaskListPlan } from "../../session-logic";
 import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
@@ -112,6 +113,7 @@ const scratchWorkspaceRootAtomFamily = Atom.family((environmentId: EnvironmentId
 );
 
 export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
+  const bottomStatusBarDocked = useBottomStatusBarDocked();
   const visible = useClientSettings(resolveThreadDetailsVisibility);
   const order = useClientSettings(resolveThreadDetailsOrder);
   const [menuPosition, setMenuPosition] = useState<{ x: number; y: number } | null>(null);
@@ -182,14 +184,16 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       anchor={props.anchor}
       handle={props.handle}
       belowCard={
-        <div className="flex flex-col gap-3">
-          <ThreadDetailsWeeklyLimitsCard
-            environmentId={props.environmentId}
-            cwd={props.gitCwd}
-            sources={props.usage.sources}
-          />
-          <ThreadDetailsSystemLoadCard environmentId={props.environmentId} />
-        </div>
+        bottomStatusBarDocked ? undefined : (
+          <div className="flex flex-col gap-3">
+            <ThreadDetailsWeeklyLimitsCard
+              environmentId={props.environmentId}
+              cwd={props.gitCwd}
+              sources={props.usage.sources}
+            />
+            <ThreadDetailsSystemLoadCard environmentId={props.environmentId} />
+          </div>
+        )
       }
       contentKey={`${order.join()}:${THREAD_DETAILS_ITEMS.filter((item) => visible[item.id])
         .map((item) => item.id)

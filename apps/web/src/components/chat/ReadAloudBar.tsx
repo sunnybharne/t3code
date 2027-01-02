@@ -45,9 +45,22 @@ export function ReadAloudBar() {
   const shown =
     state.status === "loading" || state.status === "playing" || state.status === "paused";
   const isCompanion = isVoiceCompanionPlaybackId(state.id);
-  const [level, setLevel] = useState(0);
+  const visible = shown && !(isCompanion && companion.open);
+  const [levelSample, setLevelSample] = useState({ level: 0, seq: 0 });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Follows the playing audio's loudness, which only the player reports.
-  useEffect(() => (shown ? readAloudController.subscribeLevel(setLevel) : undefined), [shown]);
+  useEffect(
+    () =>
+      visible
+        ? readAloudController.subscribeLevel((nextLevel) =>
+            setLevelSample((current) =>
+              nextLevel === 0 && current.level === 0
+                ? current
+                : { level: nextLevel, seq: current.seq + 1 },
+            ),
+          )
+        : undefined,
+    [visible],
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Holds a document listener that pauses reading when a page video or audio starts.
   useEffect(() => {
     if (!shown) return;
@@ -57,7 +70,7 @@ export function ReadAloudBar() {
     view.document.addEventListener("play", pauseForMedia, true);
     return () => view.document.removeEventListener("play", pauseForMedia, true);
   }, [shown, view]);
-  if (!shown) return null;
+  if (!visible) return null;
   const paused = state.status === "paused";
   const toggle = paused ? gt`Resume reading` : gt`Pause reading`;
   return (
@@ -125,7 +138,10 @@ export function ReadAloudBar() {
               </Badge>
             ) : null}
             <div className="flex w-12 items-center">
-              <VoiceWaveform level={paused ? 0 : level} />
+              <VoiceWaveform
+                level={paused ? 0 : levelSample.level}
+                sampleKey={paused ? 0 : levelSample.seq}
+              />
             </div>
             {/* As wide as the widest speed, so picking one never moves the waveform. */}
             <div className="flex w-18 justify-end">
@@ -149,7 +165,12 @@ export function ReadAloudBar() {
                 </SelectPopup>
               </Select>
             </div>
-            <BarButton label={gt`Stop reading`} onClick={() => readAloudController.stop()}>
+            <BarButton
+              label={gt`Stop reading`}
+              onClick={() =>
+                isCompanion ? voiceCompanionController.stopSpeaking() : readAloudController.stop()
+              }
+            >
               <SquareIcon className="fill-current" />
             </BarButton>
           </ComposerBanner.Actions>

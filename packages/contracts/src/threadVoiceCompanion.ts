@@ -18,6 +18,8 @@ export const ThreadVoiceCompanionAskInput = Schema.Struct({
   history: Schema.optionalKey(Schema.Array(ThreadVoiceCompanionTurn).check(Schema.isMaxLength(20))),
   /** True when triggered automatically on run completion rather than an interactive prompt. */
   autoBriefing: Schema.optionalKey(Schema.Boolean),
+  /** True when the user explicitly requests a fresh briefing, bypassing the server cache. */
+  forceRefresh: Schema.optionalKey(Schema.Boolean),
 });
 export type ThreadVoiceCompanionAskInput = typeof ThreadVoiceCompanionAskInput.Type;
 

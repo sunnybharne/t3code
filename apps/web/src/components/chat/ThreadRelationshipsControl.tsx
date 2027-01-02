@@ -93,6 +93,8 @@ import { orchestrationEnvironment, threadTitlesRead } from "../../state/orchestr
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useEnvironmentQuery } from "../../state/query";
 import { AgentElapsed } from "./AgentElapsed";
+import { Cube3dIcon } from "./subagentGraph/SubagentGraphIcons";
+import { useSubagentGraphViewStore } from "./subagentGraph/subagentGraphViewStore";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { ThreadLineageWorkflowRow } from "./ThreadLineageWorkflowRow";
 import { reconcileProjectedSubagent } from "./threadSubagentsPanel.logic";
@@ -611,6 +613,11 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     }
   };
   const onToggleSubagents = useStableCallback(toggleSubagents);
+  const openSubagentsGraph = () => {
+    useSubagentGraphViewStore.getState().setViewMode("graph");
+    useRightPanelStore.getState().open(ref, "subagents");
+  };
+  const onOpenSubagentsGraph = useStableCallback(openSubagentsGraph);
   const trigger = useSideThreadTrigger();
   const mergeBack = useAtomCommand(threadEnvironment.mergeBack);
   const stopSession = useAtomCommand(threadEnvironment.stopSession);
@@ -1226,6 +1233,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
   const hasSubagents =
     subagentsOpen || active.length > 0 || remoteActive.length > 0 || threadHasSubagents;
   const panelLabel = subagentsOpen ? gt`Close right panel` : gt`Open subagents in panel`;
+  const graphLabel = gt`Open subagents 3D graph`;
 
   return (
     <TooltipProvider>
@@ -1252,23 +1260,41 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
             hasSubagents || canDetach ? (
               <div className="flex items-center gap-0.5">
                 {hasSubagents ? (
-                  <SharedTooltipTrigger
-                    render={
-                      <ThreadDetailsControl
-                        size="icon-xs"
-                        variant="ghost"
-                        part="icon"
-                        data-lineage-subagents
-                        aria-label={panelLabel}
-                        aria-expanded={subagentsOpen}
-                        onClick={onToggleSubagents}
-                      />
-                    }
-                    label={panelLabel}
-                    side="left"
-                  >
-                    <PanelRightIcon className="size-3.5" />
-                  </SharedTooltipTrigger>
+                  <>
+                    <SharedTooltipTrigger
+                      render={
+                        <ThreadDetailsControl
+                          size="icon-xs"
+                          variant="ghost"
+                          part="icon"
+                          data-lineage-subagents-graph
+                          aria-label={graphLabel}
+                          onClick={onOpenSubagentsGraph}
+                        />
+                      }
+                      label={graphLabel}
+                      side="left"
+                    >
+                      <Cube3dIcon className="size-3.5" />
+                    </SharedTooltipTrigger>
+                    <SharedTooltipTrigger
+                      render={
+                        <ThreadDetailsControl
+                          size="icon-xs"
+                          variant="ghost"
+                          part="icon"
+                          data-lineage-subagents
+                          aria-label={panelLabel}
+                          aria-expanded={subagentsOpen}
+                          onClick={onToggleSubagents}
+                        />
+                      }
+                      label={panelLabel}
+                      side="left"
+                    >
+                      <PanelRightIcon className="size-3.5" />
+                    </SharedTooltipTrigger>
+                  </>
                 ) : null}
                 {canDetach ? (
                   <Menu>

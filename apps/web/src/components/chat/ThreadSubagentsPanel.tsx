@@ -22,9 +22,13 @@ import {
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import {
   deriveThreadSubagentsOverview,
+  isSubagentShellActive,
   type ThreadSubagentOverviewRow,
 } from "@t3tools/client-runtime/state/thread-subagents";
+import { resolveActiveThreadRun } from "@t3tools/client-runtime/state/thread-workflows";
 import { subagentRequest, threadFamilyRead } from "@t3tools/client-runtime/state/threads";
+import { adaptThreadSubagentsToGraphInput } from "@t3tools/client-runtime/subagent-graph/adapter";
+import type { SubagentGraphNode } from "@t3tools/client-runtime/subagent-graph/types";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -35,7 +39,7 @@ import type {
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { LegendList } from "@legendapp/list/react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import * as DateTime from "effect/DateTime";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
 import {
@@ -50,7 +54,7 @@ import { createContext, Fragment, use, useState, type ReactNode } from "react";
 
 import { RelativeTime } from "~/components/RelativeTime";
 import { useSideThreadTrigger } from "~/hooks/useSideThreadTrigger";
-import { openSideThread } from "~/lib/sideChatPane";
+import { openLinkedThreadRead, openSideThread } from "~/lib/sideChatPane";
 import { cn } from "~/lib/utils";
 import { requestWorkspaceFocus } from "~/lib/workspaceFocus";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -66,10 +70,11 @@ import {
   useServerConfigs,
 } from "~/state/entities";
 import {
+  readEnvironment,
   useEnvironmentConnected,
   useEnvironmentProvidersIgnoringCheckedAt,
 } from "~/state/environments";
-import { useLinkedThreadOpener } from "~/state/linkedThreadView";
+import { readLinkedThreadOpen, useLinkedThreadOpener } from "~/state/linkedThreadView";
 import { orchestrationEnvironment } from "~/state/orchestration";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentScope } from "~/state/session";
@@ -91,6 +96,9 @@ import { SubagentTooltipContent } from "./SubagentTooltipContent";
 import { phaseElapsed } from "./ThreadLineageWorkflowRow";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { EnvironmentSubagentAvatar } from "./V2LifecycleRow";
+import { Cube3dIcon, ListViewIcon } from "./subagentGraph/SubagentGraphIcons";
+import { SubagentGraphView } from "./subagentGraph/SubagentGraphView";
+import { useSubagentGraphViewStore } from "./subagentGraph/subagentGraphViewStore";
 import {
   resolvePanelSubagentStopTarget,
   toSubagentElapsedInput,
@@ -867,11 +875,35 @@ export function ThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   );
 }
 
+function resolveMainModelLabel(
+  currentThread: Pick<OrchestrationV2ThreadShell, "modelSelection"> | null,
+  providersByInstanceId: ReadonlyMap<string, ServerProvider>,
+  resolve: ReturnType<typeof useMessages>,
+): string | null {
+  const modelSelection = currentThread?.modelSelection;
+  if (modelSelection === undefined) return null;
+  const provider = providersByInstanceId.get(modelSelection.instanceId);
+  const metadata = resolveSubagentMetadata(
+    {
+      model: null,
+      modelSelection,
+      provider,
+    },
+    resolve,
+  );
+  return metadata.modelSlug !== null ? metadata.modelLabel : null;
+}
+
 function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const m = useMessages();
   const navigate = useNavigate();
+  const router = useRouter();
   const { environmentId, threadId } = threadRef;
+
+  const viewMode = useSubagentGraphViewStore((state) => state.viewMode);
+  const setViewMode = useSubagentGraphViewStore((state) => state.setViewMode);
+  const [mountNow] = useState(() => Date.now());
 
   useOpenThreadFamily(threadRef, true);
   const familyReadState = threadFamilyRead(
@@ -929,11 +961,26 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
   for (const project of allProjects) {
     if (project.environmentId === environmentId) projectsById.set(project.id, project);
   }
+  const currentProject =
+    currentThread?.projectId !== undefined ? projectsById.get(currentThread.projectId) : undefined;
   const providers = providersByEnvironment.get(environmentId);
   const providersByInstanceId = new Map<string, ServerProvider>();
   for (const provider of providers ?? []) {
     providersByInstanceId.set(provider.instanceId, provider);
   }
+  const openPanelSideThread = (targetThreadId: ThreadId, intent: SideThreadOpenIntent) => {
+    const target = openSideThread({
+      threadRef: scopeThreadRef(environmentId, targetThreadId),
+      panelRef: threadRef,
+      intent,
+      navigate: (ref) =>
+        void navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(ref),
+        }),
+    });
+    if (target === "panel") focusOpenedPanelThread(threadRef, targetThreadId);
+  };
   const openInMain = (targetThreadId: ThreadId) => {
     if (targetThreadId === threadId) return;
     void navigate({
@@ -999,16 +1046,128 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
     );
   }
 
+  const resolveRowStop = (row: ThreadSubagentOverviewRow) => {
+    const target = resolvePanelSubagentStopTarget({
+      subagent: row.rawSubagent ?? row.subagent,
+      childThreadId: row.childThreadId,
+      childThread: row.childShell,
+      active: row.active,
+      canOperate,
+      canOperateWorkflow,
+    });
+    if (target === null) return null;
+    const stopKey =
+      target.kind === "workflow"
+        ? target.input.subagentId
+        : (row.childThreadId ?? row.subagent?.id ?? row.key);
+    return { stopKey, target };
+  };
+
+  const adaptedGraph =
+    viewMode === "graph"
+      ? adaptThreadSubagentsToGraphInput({
+          overview,
+          currentThreadId: threadId,
+          mainThreadTitle: currentThread?.title ?? null,
+          mainThreadActive:
+            (currentShell !== null && isSubagentShellActive(currentShell.source)) ||
+            (projection !== null && resolveActiveThreadRun(projection) !== null) ||
+            overview.liveCount > 0,
+          mainModelLabel: resolveMainModelLabel(currentThread, providersByInstanceId, m),
+          currentThread,
+          currentProject,
+          projectsById,
+          providersByInstanceId,
+          nowMs: mountNow,
+          resolveStop: (row) => {
+            const resolved = resolveRowStop(row);
+            return {
+              canStop: resolved !== null,
+              stopKey: resolved?.stopKey ?? null,
+            };
+          },
+          resolveAttention: (row) => {
+            const attentionKind = row.childShell === null ? null : subagentRequest(row.childShell);
+            return attentionKind === "approval"
+              ? gt`Needs approval`
+              : attentionKind === "user_input"
+                ? gt`Needs input`
+                : null;
+          },
+          resolve: m,
+        })
+      : null;
+
+  const handleOpenGraphNode = (node: SubagentGraphNode) => {
+    const childThreadId = node.item?.childThreadId;
+    if (childThreadId) {
+      openPanelSideThread(childThreadId as ThreadId, "primary");
+      return;
+    }
+    const remote = node.item?.remoteChild;
+    if (!remote) return;
+    const remoteEnvId = remote.environmentId as EnvironmentId;
+    const remoteThreadId = remote.threadId as ThreadId;
+    const ownLabel = readEnvironment(remoteEnvId)?.label ?? remote.label;
+    const openRemote = async () => {
+      const location = router.latestLocation;
+      const mode = await readLinkedThreadOpen(environmentId, remoteEnvId);
+      if (router.latestLocation !== location) return;
+      if (mode === "direct") {
+        void navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(scopeThreadRef(remoteEnvId, remoteThreadId)),
+        });
+        return;
+      }
+      openLinkedThreadRead({
+        panelRef: threadRef,
+        target: {
+          viaEnvironmentId: environmentId,
+          environmentId: remoteEnvId,
+          threadId: remoteThreadId,
+          label: ownLabel,
+          title: node.label,
+        },
+        intent: "primary",
+        navigate,
+      });
+    };
+    void openRemote();
+  };
+
+  const handleOpenGraphNodeInMain = (node: SubagentGraphNode) => {
+    const childThreadId = node.item?.childThreadId;
+    if (childThreadId) {
+      openInMain(childThreadId as ThreadId);
+      return;
+    }
+    const remote = node.item?.remoteChild;
+    if (remote) {
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(
+          scopeThreadRef(remote.environmentId as EnvironmentId, remote.threadId as ThreadId),
+        ),
+      });
+    }
+  };
+
+  const handleStopGraphNode = (node: SubagentGraphNode) => {
+    const row = adaptedGraph?.rowByNodeId.get(node.id);
+    if (row === undefined) return;
+    const resolved = resolveRowStop(row);
+    if (resolved === null) return;
+    void stopTarget(resolved.stopKey, resolved.target);
+  };
+
   return (
     <TooltipProvider>
       <PanelCtx
         value={{
           threadRef,
           currentThread,
-          currentProject:
-            currentThread?.projectId !== undefined
-              ? projectsById.get(currentThread.projectId)
-              : undefined,
+          currentProject,
           projectsById,
           providers,
           providersByInstanceId,
@@ -1026,47 +1185,82 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
             ),
           canOperate,
           canOperateWorkflow,
-          openSideThread: (targetThreadId, intent) => {
-            const target = openSideThread({
-              threadRef: scopeThreadRef(environmentId, targetThreadId),
-              panelRef: threadRef,
-              intent,
-              navigate: (ref) =>
-                void navigate({
-                  to: "/$environmentId/$threadId",
-                  params: buildThreadRouteParams(ref),
-                }),
-            });
-            if (target === "panel") focusOpenedPanelThread(threadRef, targetThreadId);
-          },
+          openSideThread: openPanelSideThread,
           openInMain,
           stopTarget: (stopKey, target) => void stopTarget(stopKey, target),
         }}
       >
         <div data-testid="thread-subagents-panel" className="flex h-full min-h-0 flex-col">
-          <ScrollArea scrollFade className="min-h-0 flex-1">
+          <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-2.5 py-1.5 text-2xs text-muted-foreground">
+            <span className="min-w-0 truncate tabular-nums">
+              {summarizeSubagentStatuses(overview.statuses, m)}
+              {" · "}
+              {gt`${plural(
+                { count: overview.totalCount },
+                {
+                  one: part`${{ count: overview.totalCount }} subagent`,
+                  other: part`${{ count: overview.totalCount }} subagents`,
+                },
+              )}`}
+            </span>
             <div
-              ref={(node) =>
-                setScrollElement(
-                  node?.closest<HTMLElement>('[data-slot="scroll-area-viewport"]') ?? null,
-                )
-              }
-              className="flex flex-col p-1.5"
+              role="group"
+              aria-label={gt`Subagents view`}
+              className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-border/60 bg-muted/40 p-0.5"
             >
-              {/* A long-running thread keeps every agent it ever started; only the rows in view
-                are mounted. */}
-              <LegendList<ThreadSubagentOverviewRow>
-                role="list"
-                aria-label={gt`Subagents`}
-                scrollElement={scrollElement}
-                data={overview.rows}
-                keyExtractor={(row) => row.key}
-                renderItem={({ item: row }) => <SubagentRowItem row={row} />}
-                estimatedItemSize={48}
-                drawDistance={480}
-              />
+              <button
+                type="button"
+                aria-pressed={viewMode === "list"}
+                data-subagent-view-mode="list"
+                onClick={() => setViewMode("list")}
+                className={cn(
+                  "inline-flex h-5 cursor-pointer items-center gap-1 rounded-sm px-2 text-2xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+                  viewMode === "list"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                )}
+              >
+                <ListViewIcon className="size-3 shrink-0" />
+                <span>
+                  <T>List</T>
+                </span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "graph"}
+                data-subagent-view-mode="graph"
+                onClick={() => setViewMode("graph")}
+                className={cn(
+                  "inline-flex h-5 cursor-pointer items-center gap-1 rounded-sm px-2 text-2xs font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
+                  viewMode === "graph"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+                )}
+              >
+                <Cube3dIcon className="size-3 shrink-0" />
+                <span>
+                  <T>3D Graph</T>
+                </span>
+              </button>
+            </div>
+          </header>
+          {adaptedGraph !== null ? (
+            <>
+              <div className="relative min-h-0 flex-1 overflow-hidden">
+                <SubagentGraphView
+                  items={adaptedGraph.items}
+                  summary={adaptedGraph.summary}
+                  mainLabel={adaptedGraph.mainLabel}
+                  mainStatus={adaptedGraph.mainStatus}
+                  mainModelLabel={adaptedGraph.mainModelLabel}
+                  stoppingId={stoppingId}
+                  onOpenNode={handleOpenGraphNode}
+                  onOpenNodeInMain={handleOpenGraphNodeInMain}
+                  onStopNode={handleStopGraphNode}
+                />
+              </div>
               {familyReadState === "failed" ? (
-                <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/60 px-2 pt-2 text-xs text-muted-foreground">
+                <div className="flex items-center justify-between gap-2 border-t border-border/60 px-2.5 py-1.5 text-xs text-muted-foreground">
                   <span className="min-w-0 truncate">
                     <T>Could not load subagents</T>
                   </span>
@@ -1079,22 +1273,48 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
                   </Button>
                 </div>
               ) : null}
-            </div>
-          </ScrollArea>
-
-          <footer className="flex items-center justify-between border-t border-border/60 px-2.5 py-1.5 text-2xs text-muted-foreground">
-            <span className="min-w-0 truncate tabular-nums">
-              {summarizeSubagentStatuses(overview.statuses, m)}
-              {" · "}
-              {gt`${plural(
-                { count: overview.totalCount },
-                {
-                  one: part`${{ count: overview.totalCount }} subagent`,
-                  other: part`${{ count: overview.totalCount }} subagents`,
-                },
-              )}`}
-            </span>
-          </footer>
+            </>
+          ) : (
+            <ScrollArea scrollFade className="min-h-0 flex-1">
+              <div
+                ref={(node) =>
+                  setScrollElement(
+                    node?.closest<HTMLElement>('[data-slot="scroll-area-viewport"]') ?? null,
+                  )
+                }
+                className="flex flex-col p-1.5"
+              >
+                {/* A long-running thread keeps every agent it ever started; only the rows in view
+                  are mounted. */}
+                <LegendList<ThreadSubagentOverviewRow>
+                  role="list"
+                  aria-label={gt`Subagents`}
+                  scrollElement={scrollElement}
+                  data={overview.rows}
+                  keyExtractor={(row) => row.key}
+                  renderItem={({ item: row }) => <SubagentRowItem row={row} />}
+                  estimatedItemSize={48}
+                  drawDistance={480}
+                />
+                {familyReadState === "failed" ? (
+                  <div className="mt-2 flex items-center justify-between gap-2 border-t border-border/60 px-2 pt-2 text-xs text-muted-foreground">
+                    <span className="min-w-0 truncate">
+                      <T>Could not load subagents</T>
+                    </span>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      onClick={() =>
+                        threadFamilies.refresh(appAtomRegistry, environmentId, threadId)
+                      }
+                    >
+                      <T>Retry</T>
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            </ScrollArea>
+          )}
         </div>
       </PanelCtx>
     </TooltipProvider>

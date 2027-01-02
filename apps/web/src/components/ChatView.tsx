@@ -75,6 +75,7 @@ import {
   deriveProactiveSubagentsKey,
   hasActiveFamilySubagents,
 } from "./chat/threadSubagentsPanel.logic";
+import { useSubagentGraphViewStore } from "./chat/subagentGraph/subagentGraphViewStore";
 import { subagentRequest } from "@t3tools/client-runtime/state/threads";
 import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
 import { createWorktreeWhileTyping } from "@t3tools/client-runtime/state/vcs";
@@ -2947,6 +2948,19 @@ export default function ChatView(props: ChatViewProps) {
     activeProjectCwd,
     onDiffPanelOpen,
   });
+  const subagentViewMode = useSubagentGraphViewStore((state) => state.viewMode);
+  const subagentsGraphOpen =
+    rightPanelOpen && activeRightPanelSurface?.kind === "subagents" && subagentViewMode === "graph";
+  const toggleSubagentsGraphStable = useStableCallback(() => {
+    if (!activeThreadRef) return;
+    if (subagentsGraphOpen) {
+      useRightPanelStore.getState().setMaximized(activeThreadRef, false);
+      useRightPanelStore.getState().close(activeThreadRef);
+      return;
+    }
+    useSubagentGraphViewStore.getState().setViewMode("graph");
+    useRightPanelStore.getState().open(activeThreadRef, "subagents");
+  });
   const pullRequestSurfaceAvailable = supportsPullRequests && pullRequestPanelTarget !== null;
   const {
     acknowledgeActiveThreadWoke,
@@ -4160,6 +4174,9 @@ export default function ChatView(props: ChatViewProps) {
     onToggleTerminal: toggleTerminalVisibilityStable,
     onToggleThreadPanel: toggleThreadPanelStable,
     onToggleRightPanel: toggleRightPanelStable,
+    subagentsGraphAvailable: !embedded && subagentsSurfaceAvailable,
+    subagentsGraphOpen,
+    onToggleSubagentsGraph: toggleSubagentsGraphStable,
   } satisfies PanelLayoutControlsProps;
   const rightPanelMaximizeShortcutLabel = shortcutLabelForCommand(
     keybindings,

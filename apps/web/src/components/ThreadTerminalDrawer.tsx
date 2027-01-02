@@ -504,6 +504,11 @@ export function shouldHandleTerminalExit(
   );
 }
 
+export interface TerminalSessionExitInfo {
+  readonly exitCode: number | null;
+  readonly exitSignal: number | null;
+}
+
 interface TerminalViewportProps {
   advancedTypography: boolean;
   threadRef: ScopedThreadRef;
@@ -514,7 +519,10 @@ interface TerminalViewportProps {
   worktreePath?: string | null;
   runtimeEnv?: Record<string, string>;
   providerInstanceId?: ProviderInstanceId;
-  onSessionExited: () => void;
+  command?: string | undefined;
+  args?: readonly string[] | undefined;
+  tuiMode?: boolean | undefined;
+  onSessionExited: (info?: TerminalSessionExitInfo) => void;
   onAddTerminalContext?: (selection: TerminalContextSelection) => void;
   /** Focuses the viewport when it mounts; otherwise focus arrives through `focusTerminal`. */
   autoFocus?: boolean;
@@ -536,6 +544,8 @@ export function TerminalViewport(props: TerminalViewportProps) {
     props.cwd,
     props.worktreePath ?? null,
     runtimeEnvSignature(props.runtimeEnv),
+    props.command ?? null,
+    props.args ?? null,
   ]);
   return <TerminalSessionViewport key={sessionKey} {...props} />;
 }
@@ -550,6 +560,9 @@ function TerminalSessionViewport({
   worktreePath,
   runtimeEnv,
   providerInstanceId,
+  command,
+  args,
+  tuiMode = false,
   onSessionExited,
   onAddTerminalContext,
   autoFocus = false,
@@ -660,8 +673,9 @@ function TerminalSessionViewport({
   const selectionActionRequestIdRef = useRef(0);
   const readKeybindings = useEffectEvent(() => keybindings);
   const readThreadShortcutContext = useEffectEvent(() => threadShortcutContext(threadRef));
-  const handleSessionExited = useEffectEvent(() => {
-    if (hasTerminalWriteAccess()) onSessionExited();
+  const readTuiMode = useEffectEvent(() => tuiMode);
+  const handleSessionExited = useEffectEvent((info: TerminalSessionExitInfo) => {
+    if (hasTerminalWriteAccess()) onSessionExited(info);
   });
   const handleAddTerminalContext = useEffectEvent((selection: TerminalContextSelection) => {
     onAddTerminalContext?.(selection);
@@ -691,6 +705,8 @@ function TerminalSessionViewport({
     ...(worktreePath !== undefined ? { worktreePath } : {}),
     ...(runtimeEnv ? { env: runtimeEnv } : {}),
     ...(providerInstanceId ? { providerInstanceId } : {}),
+    ...(command !== undefined ? { command } : {}),
+    ...(args !== undefined ? { args } : {}),
   });
   // Attaching starts with the viewport, while the WASM surface is still loading;
   // the surface reads the session itself, so output chunks never re-render here.
@@ -721,7 +737,8 @@ function TerminalSessionViewport({
   // Null until a surface sees its first session, so one already closed while loading still closes.
   const synchronizedStatusRef = useRef<TerminalSessionState["status"] | null>(null);
   const synchronizeTerminalStatus = useEffectEvent(
-    (terminal: GhosttyTerminalSurface, status: TerminalSessionState["status"], version: number) => {
+    (terminal: GhosttyTerminalSurface, state: TerminalSessionState) => {
+      const { status, version } = state;
       const synchronized = synchronizedStatusRef.current;
       if (version > 0 && status === "running") {
         hasHandledExitRef.current = false;
@@ -729,13 +746,19 @@ function TerminalSessionViewport({
         shouldHandleTerminalExit(status, synchronized, hasHandledExitRef.current, version)
       ) {
         hasHandledExitRef.current = true;
-        writeSystemMessage(
-          terminal,
-          status === "closed" ? m(msg("Terminal closed")) : m(msg("Process exited")),
-        );
+        const exitInfo: TerminalSessionExitInfo = {
+          exitCode: state.exitCode ?? null,
+          exitSignal: state.exitSignal ?? null,
+        };
+        if (!(tuiMode && exitInfo.exitCode === 0)) {
+          writeSystemMessage(
+            terminal,
+            status === "closed" ? m(msg("Terminal closed")) : m(msg("Process exited")),
+          );
+        }
         window.setTimeout(() => {
           if (hasHandledExitRef.current) {
-            handleSessionExited();
+            handleSessionExited(exitInfo);
           }
         }, 0);
       }
@@ -849,7 +872,7 @@ function TerminalSessionViewport({
       if (latestSession.error !== null)
         writeSystemMessage(terminal, readMessages()(latestSession.error));
       synchronizedStatusRef.current = null;
-      synchronizeTerminalStatus(terminal, latestSession.status, latestSession.version);
+      synchronizeTerminalStatus(terminal, latestSession);
       // Read and subscribe in one synchronous step so no output lands between them.
       let previousSession = latestSession;
       let resizeGeneration = writableSessionGeneration(latestSession, hasTerminalWriteAccess());
@@ -873,7 +896,7 @@ function TerminalSessionViewport({
           }
           previousSession = session;
           terminal.setSharedGrid(session.grid);
-          synchronizeTerminalStatus(terminal, session.status, session.version);
+          synchronizeTerminalStatus(terminal, session);
           outputCursorRef.current = synchronizeTerminalSession(
             terminal,
             previous,
@@ -1183,6 +1206,7 @@ function TerminalSessionViewport({
       };
 
       function handleBeforeKey(event: KeyboardEvent): boolean {
+        if (readTuiMode()) return true;
         const currentKeybindings = readKeybindings();
         const options = { context: { ...readThreadShortcutContext(), terminalFocus: true } };
         if (preventTerminalCloseShortcut(event, currentKeybindings)) {
@@ -1446,6 +1470,7 @@ function TerminalSessionViewport({
     <div
       className="relative h-full w-full"
       onKeyDown={(event) => {
+        if (tuiMode) return;
         const native = event.nativeEvent;
         if (event.defaultPrevented || native.isComposing || native.keyCode === 229) return;
         if (!isTerminalFindShortcut(native)) return;

@@ -277,7 +277,7 @@ import { getMainAppHref, isAppModalPage, isSidebarUtilityPage } from "./sidebar/
 import { closeMultiChatView, toggleMultiChatView, useMultiChatStore } from "../multiChatStore";
 import { multiChatToggleShortcutLabel } from "./chat/MultiChatWorkspace";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
-import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
+import { isEventInsideFloatingTui, restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
@@ -1920,6 +1920,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     };
     const onNextKey = (keyEvent: KeyboardEvent) => {
       disarm();
+      if (isEventInsideFloatingTui(keyEvent.target)) return;
       const thread = threadByKeyRef.current.get(threadKey);
       if (keyEvent.key !== "F2" || keyEvent.defaultPrevented || !thread) return;
       // Focus may be back in a terminal, which must not also send F2 to its program.
@@ -3685,7 +3686,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       if (event.defaultPrevented || event.repeat || isCommandPaletteOpen() || isModelPickerOpen()) {
         return;
       }
-      if (isInsideKeybindingCapture(event.target)) return;
+      if (isInsideKeybindingCapture(event.target) || isEventInsideFloatingTui(event.target)) return;
       const command = resolveShortcutCommand(event, keybindings, {
         platform: navigator.platform,
         matchCommand: (candidate) =>

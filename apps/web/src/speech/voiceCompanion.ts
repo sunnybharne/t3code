@@ -1,6 +1,9 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { createVoiceCompanionController } from "@t3tools/client-runtime/voice-companion";
+import {
+  createVoiceCompanionController,
+  type PreferredLocalSpeech,
+} from "@t3tools/client-runtime/voice-companion";
 import * as Option from "effect/Option";
 
 import { getClientSettings } from "../hooks/useSettings";
@@ -8,6 +11,43 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentThreadDetails, threadEnvironment } from "../state/threads";
 import { readAloudController } from "./readAloud";
 import { hasActiveVoiceInputMatching } from "./voiceInputSession";
+
+export type { PreferredLocalSpeech };
+
+let preferredLocalSpeech: PreferredLocalSpeech | null = null;
+const preferredLocalSpeechListeners = new Set<() => void>();
+
+function samePreferredLocalSpeech(
+  a: PreferredLocalSpeech | null,
+  b: PreferredLocalSpeech | null,
+): boolean {
+  if (a === b) return true;
+  if (a === null || b === null) return false;
+  return a.environmentId === b.environmentId && a.model === b.model && a.voice === b.voice;
+}
+
+export function getPreferredLocalSpeech(): PreferredLocalSpeech | null {
+  return preferredLocalSpeech;
+}
+
+export function setPreferredLocalSpeech(next: PreferredLocalSpeech | null): void {
+  if (samePreferredLocalSpeech(preferredLocalSpeech, next)) return;
+  preferredLocalSpeech = next;
+  for (const listener of preferredLocalSpeechListeners) listener();
+}
+
+export function subscribePreferredLocalSpeech(listener: () => void): () => void {
+  preferredLocalSpeechListeners.add(listener);
+  return () => {
+    preferredLocalSpeechListeners.delete(listener);
+  };
+}
+
+function isReadAloudPlaybackActive(
+  snap: ReturnType<typeof readAloudController.getSnapshot>,
+): boolean {
+  return snap.status === "loading" || snap.status === "playing" || snap.status === "paused";
+}
 
 export const voiceCompanionController = createVoiceCompanionController({
   ask: async (ref, input) => {
@@ -27,6 +67,11 @@ export const voiceCompanionController = createVoiceCompanionController({
     readAloudController.stop();
   },
   getReadAloudSettings: () => getClientSettings().readAloud,
+  getPreferredLocalSpeech,
+  isPlaybackActive: (playbackId) => {
+    const snap = readAloudController.getSnapshot();
+    return snap.id === playbackId && isReadAloudPlaybackActive(snap);
+  },
   isVoiceInputActive: () => hasActiveVoiceInputMatching(() => true),
   readLatestAssistantReply: (ref) => {
     const detail = appAtomRegistry.get(environmentThreadDetails.stateAtom(ref));
@@ -40,4 +85,9 @@ export const voiceCompanionController = createVoiceCompanionController({
     }
     return null;
   },
+});
+
+readAloudController.subscribe(() => {
+  const snap = readAloudController.getSnapshot();
+  voiceCompanionController.syncPlaybackState(isReadAloudPlaybackActive(snap) ? snap.id : null);
 });

@@ -1,7 +1,10 @@
+import { useNavigation } from "@react-navigation/native";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { isVoiceCompanionPlaybackId } from "@t3tools/client-runtime/voice-companion";
 import { useGT, useMessages } from "gt-react-native";
 import { useAtomValue } from "@effect/atom-react";
-import { useState } from "react";
-import { View } from "react-native";
+import { useState, useSyncExternalStore } from "react";
+import { Keyboard, View } from "react-native";
 import { atomCommandFailureMessage } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
@@ -10,8 +13,11 @@ import {
   threadTitleDeadline,
 } from "@t3tools/client-runtime/state/thread-list";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+
+import { readAloudController } from "../read-aloud/playback";
+import { mobileVoiceCompanionController } from "../read-aloud/voiceCompanion";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { serverEnvironment } from "../../state/server";
@@ -57,6 +63,7 @@ export function ThreadHeader(props: {
 }) {
   const gt = useGT();
   const m = useMessages();
+  const navigation = useNavigation();
   const goBack = useWorkspaceBackNavigation();
   const { toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
   const { panes } = useWorkspacePaneState();
@@ -126,8 +133,53 @@ export function ThreadHeader(props: {
   }
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
+  const voiceCompanion = useSyncExternalStore(
+    mobileVoiceCompanionController.subscribe,
+    mobileVoiceCompanionController.getSnapshot,
+  );
+  const readAloud = useSyncExternalStore(
+    readAloudController.subscribe,
+    readAloudController.getSnapshot,
+  );
+  const threadId =
+    !props.draft &&
+    props.gitControls.hasThread !== false &&
+    String(props.gitControls.threadId).length > 0
+      ? ThreadId.make(String(props.gitControls.threadId))
+      : null;
+  const voiceThreadKey =
+    threadId === null ? null : scopedThreadKey(scopeThreadRef(environmentId, threadId));
+  const voiceSpeakingHere =
+    voiceThreadKey !== null &&
+    isVoiceCompanionPlaybackId(readAloud.id) &&
+    (readAloud.status === "loading" ||
+      readAloud.status === "playing" ||
+      readAloud.status === "paused") &&
+    voiceCompanion.speakingThreadRef !== null &&
+    scopedThreadKey(voiceCompanion.speakingThreadRef) === voiceThreadKey;
+  const voiceActive =
+    voiceSpeakingHere ||
+    (voiceThreadKey !== null && voiceCompanion.sessions[voiceThreadKey]?.unreadBriefing === true);
   const filesVisible = props.inspectorMode === "files" && panes.auxiliaryPaneVisible;
   const actions: AppBarAction[] = [];
+  if (canOperate && threadId !== null) {
+    actions.push({
+      accessibilityLabel: voiceSpeakingHere
+        ? gt`Voice Companion is speaking. Open Voice Companion`
+        : gt`Voice Companion`,
+      icon: "headphones",
+      selected: voiceActive,
+      separateBackground: false,
+      onPress: () => {
+        Keyboard.dismiss();
+        navigation.navigate("ThreadVoiceCompanion", {
+          environmentId,
+          threadId,
+          threadTitle: props.title,
+        });
+      },
+    });
+  }
   if (props.hasThreadCwd) {
     actions.push({
       accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,

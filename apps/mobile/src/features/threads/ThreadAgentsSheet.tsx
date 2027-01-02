@@ -6,6 +6,7 @@ import {
   deriveThreadSubagentsOverview,
   deriveThreadTurnSubagents,
   hasAnyThreadSubagents,
+  isSubagentShellActive,
   subagentThreadTarget,
   type SubagentThreadTarget,
   type ThreadSubagentOverviewRow,
@@ -21,6 +22,7 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { deriveSubagentElapsedMs } from "@t3tools/shared/orchestrationTiming";
 import { formatDuration, formatLiveDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -30,15 +32,17 @@ import * as Atom from "effect/reactivity/Atom";
 import * as Haptics from "expo-haptics";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react-native";
 import { use, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppBar } from "../../components/ui/AppBar";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 import { SheetPane } from "../../components/ui/SheetPane";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Toolbar } from "../../components/ui/Toolbar";
 import { TreeBranch, TreeRow } from "../../components/ui/TreeRow";
 import type { TreeRowProps, TreeRowStop } from "../../components/ui/TreeRow.types";
+import { useBarOverlap } from "../../components/ui/useBarInset";
 import { cn } from "../../lib/cn";
 import { LIST_SECTION_RADIUS } from "../../components/ui/ListSection";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
@@ -55,6 +59,7 @@ import {
   SubagentMetadataSegments,
   type SubagentProviderLookup,
 } from "./SubagentRow";
+import { SubagentGraph3DView } from "./SubagentGraph3DView";
 import { SUBAGENT_TONE_TEXT_CLASS, SubagentStatusDot } from "./SubagentStatusDot";
 import { resolveSubagentRowPresentation } from "./threadAgentsPresentation";
 import { useVisibleElapsedClock } from "./use-visible-second-clock";
@@ -67,6 +72,78 @@ import { useOpenThreadInspector } from "./thread-inspector-navigation";
 import { useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 
 const CARD_RADIUS = LIST_SECTION_RADIUS;
+
+type AgentsViewMode = "list" | "graph";
+
+function AgentsViewSwitcher(props: {
+  readonly viewMode: AgentsViewMode;
+  readonly onSelect: (mode: AgentsViewMode) => void;
+}) {
+  const gt = useGT();
+  const listLabel = gt({ context: "agents view tab" })`List`;
+  const graphLabel = gt({ context: "agents view tab, 3D graph" })`3D`;
+
+  const handleSelect = (nextMode: AgentsViewMode) => {
+    if (nextMode === props.viewMode) return;
+    void Haptics.selectionAsync();
+    props.onSelect(nextMode);
+  };
+
+  return (
+    <View
+      collapsable={false}
+      accessibilityRole="tablist"
+      className="h-8 flex-row items-center rounded-full border border-border bg-subtle p-0.5"
+    >
+      <Pressable
+        accessibilityRole="tab"
+        accessibilityLabel={listLabel}
+        accessibilityState={{ selected: props.viewMode === "list" }}
+        onPress={() => handleSelect("list")}
+        hitSlop={4}
+        className={cn(
+          "h-7 items-center justify-center rounded-full px-2.5 active:opacity-75",
+          props.viewMode === "list" && "bg-primary",
+        )}
+      >
+        <Text
+          numberOfLines={1}
+          className={cn(
+            "text-xs",
+            props.viewMode === "list"
+              ? "font-t3-semibold text-primary-foreground"
+              : "font-t3-medium text-foreground-muted",
+          )}
+        >
+          {listLabel}
+        </Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="tab"
+        accessibilityLabel={graphLabel}
+        accessibilityState={{ selected: props.viewMode === "graph" }}
+        onPress={() => handleSelect("graph")}
+        hitSlop={4}
+        className={cn(
+          "h-7 items-center justify-center rounded-full px-2.5 active:opacity-75",
+          props.viewMode === "graph" && "bg-primary",
+        )}
+      >
+        <Text
+          numberOfLines={1}
+          className={cn(
+            "text-xs",
+            props.viewMode === "graph"
+              ? "font-t3-semibold text-primary-foreground"
+              : "font-t3-medium text-foreground-muted",
+          )}
+        >
+          {graphLabel}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
 
 type AgentNode = {
   readonly row: ThreadSubagentOverviewRow;
@@ -309,6 +386,7 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   const openLinkedRead = useOpenLinkedThreadRead();
   const closeInspectorSheet = use(InspectorSheetContext);
   const insets = useSafeAreaInsets();
+  const barOverlap = useBarOverlap();
   const gt = useGT();
   const messages = useMessages();
   const { confirmDeleteThread } = useThreadListActions();
@@ -325,6 +403,13 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   const allProjects = useProjects();
 
   const providerLookup = buildSubagentProviderLookup(serverConfig);
+  const providersByInstanceId = new Map<
+    string,
+    Pick<ServerProvider, "instanceId" | "driver" | "models">
+  >();
+  for (const provider of serverConfig?.providers ?? []) {
+    providersByInstanceId.set(provider.instanceId, provider);
+  }
   const projectsById = new Map<ProjectId, OrchestrationProjectShell>();
   for (const project of allProjects) {
     if (project.environmentId === target.environmentId) {
@@ -404,9 +489,41 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
     );
   };
 
+  const [viewMode, setViewMode] = useState<AgentsViewMode>("list");
   const [selectedPhaseByWorkflow, setSelectedPhaseByWorkflow] = useState<
     Readonly<Record<string, string | null>>
   >({});
+
+  const openGraphRow = (row: ThreadSubagentOverviewRow) => {
+    const sourceSubagent = row.subagent ?? row.rawSubagent;
+    const childTarget: SubagentThreadTarget | null =
+      sourceSubagent !== null
+        ? subagentThreadTarget(
+            sourceSubagent,
+            target.environmentId,
+            reach.ownConnection,
+            reach.isLinked,
+          )
+        : row.childThreadId !== null
+          ? { environmentId: target.environmentId, threadId: row.childThreadId }
+          : null;
+    if (childTarget === null) return;
+    const title = sourceSubagent?.title ?? (row.childShell?.title || null);
+    openChildThread(childTarget, title);
+  };
+
+  const showViewSwitcher = overview.rows.length > 0;
+  const activeViewMode: AgentsViewMode = showViewSwitcher ? viewMode : "list";
+  const viewSwitcher = showViewSwitcher ? (
+    <AgentsViewSwitcher viewMode={activeViewMode} onSelect={setViewMode} />
+  ) : undefined;
+  // AppBar forwards trailing items directly into the native iOS Toolbar, whereas SheetHeader wraps them itself.
+  const inspectorTrailing =
+    viewSwitcher === undefined ? undefined : Platform.OS === "ios" ? (
+      <Toolbar.Custom>{viewSwitcher}</Toolbar.Custom>
+    ) : (
+      viewSwitcher
+    );
 
   const tree: AgentTreeContext = {
     environmentId: target.environmentId,
@@ -422,76 +539,94 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
 
   const listItems: AgentsListItem[] = flattenOverviewToListItems(overview.rows, false);
 
-  const content = (
-    <LegendList
-      renderScrollComponent={NativeScrollView}
-      nestedScrollEnabled
-      data={listItems}
-      ListEmptyComponent={
-        <Text className="pt-6 text-center text-sm text-foreground-muted">
-          <T>No agents yet</T>
-        </Text>
-      }
-      extraData={{ tree, selectedPhaseByWorkflow }}
-      keyExtractor={(item) => item.key}
-      estimatedItemSize={76}
-      recycleItems
-      // UIKit must inset content beneath the floating translucent iOS header.
-      contentInsetAdjustmentBehavior="automatic"
-      contentContainerStyle={{
-        paddingHorizontal: 20,
-        paddingTop: 8,
-        paddingBottom: Math.max(insets.bottom, 16) + 8,
-      }}
-      renderItem={({ item }) => {
-        if (item.kind === "workflow") {
+  const content =
+    activeViewMode === "graph" ? (
+      <View className="flex-1" style={barOverlap > 0 ? { marginTop: barOverlap } : undefined}>
+        <SubagentGraph3DView
+          overview={overview}
+          currentThreadId={target.threadId}
+          mainThreadTitle={parentShell?.title ?? null}
+          mainThreadActive={parentShell !== null && isSubagentShellActive(parentShell)}
+          parentShell={parentShell}
+          projectsById={projectsById}
+          providersByInstanceId={providersByInstanceId}
+          onOpenRow={openGraphRow}
+          onOpenWorkflowMember={(childThreadId) =>
+            openChildThread({ environmentId: target.environmentId, threadId: childThreadId })
+          }
+          bottomInset={insets.bottom}
+        />
+      </View>
+    ) : (
+      <LegendList
+        renderScrollComponent={NativeScrollView}
+        nestedScrollEnabled
+        data={listItems}
+        ListEmptyComponent={
+          <Text className="pt-6 text-center text-sm text-foreground-muted">
+            <T>No agents yet</T>
+          </Text>
+        }
+        extraData={{ tree, selectedPhaseByWorkflow }}
+        keyExtractor={(item) => item.key}
+        estimatedItemSize={76}
+        recycleItems
+        // UIKit must inset content beneath the floating translucent iOS header.
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={{
+          paddingHorizontal: 20,
+          paddingTop: 8,
+          paddingBottom: Math.max(insets.bottom, 16) + 8,
+        }}
+        renderItem={({ item }) => {
+          if (item.kind === "workflow") {
+            return (
+              <View style={item.gapBefore ? { marginTop: 16 } : undefined}>
+                <ThreadWorkflowGroup
+                  key={item.key}
+                  environmentId={target.environmentId}
+                  subagent={item.subagent}
+                  group={item.group}
+                  selectedPhase={selectedPhaseByWorkflow[item.key] ?? null}
+                  onSelectPhase={(phase) =>
+                    setSelectedPhaseByWorkflow((current) => ({ ...current, [item.key]: phase }))
+                  }
+                  memberDescendants={overview.workflowMemberDescendants}
+                  renderDescendants={(rows) => (
+                    <AgentBranches nodes={nestAgentRows(rows)} level={1} tree={tree} />
+                  )}
+                  onOpen={(threadId) =>
+                    openChildThread({ environmentId: target.environmentId, threadId })
+                  }
+                />
+              </View>
+            );
+          }
           return (
-            <View style={item.gapBefore ? { marginTop: 16 } : undefined}>
-              <ThreadWorkflowGroup
-                key={item.key}
-                environmentId={target.environmentId}
-                subagent={item.subagent}
-                group={item.group}
-                selectedPhase={selectedPhaseByWorkflow[item.key] ?? null}
-                onSelectPhase={(phase) =>
-                  setSelectedPhaseByWorkflow((current) => ({ ...current, [item.key]: phase }))
-                }
-                memberDescendants={overview.workflowMemberDescendants}
-                renderDescendants={(rows) => (
-                  <AgentBranches nodes={nestAgentRows(rows)} level={1} tree={tree} />
-                )}
-                onOpen={(threadId) =>
-                  openChildThread({ environmentId: target.environmentId, threadId })
-                }
+            <View
+              className="overflow-hidden border-continuous border-border bg-grouped-card"
+              style={{
+                marginTop: item.gapBefore ? 16 : 0,
+                borderTopLeftRadius: item.firstInCard ? CARD_RADIUS : 0,
+                borderTopRightRadius: item.firstInCard ? CARD_RADIUS : 0,
+                borderBottomLeftRadius: item.lastInCard ? CARD_RADIUS : 0,
+                borderBottomRightRadius: item.lastInCard ? CARD_RADIUS : 0,
+                borderTopWidth: item.topDivider ? StyleSheet.hairlineWidth : 0,
+              }}
+            >
+              <AgentRow
+                row={item.row}
+                level={item.level}
+                branch={item.branch}
+                stem={item.stem}
+                trunkLines={item.trunkLines}
+                tree={tree}
               />
             </View>
           );
-        }
-        return (
-          <View
-            className="overflow-hidden border-continuous border-border bg-grouped-card"
-            style={{
-              marginTop: item.gapBefore ? 16 : 0,
-              borderTopLeftRadius: item.firstInCard ? CARD_RADIUS : 0,
-              borderTopRightRadius: item.firstInCard ? CARD_RADIUS : 0,
-              borderBottomLeftRadius: item.lastInCard ? CARD_RADIUS : 0,
-              borderBottomRightRadius: item.lastInCard ? CARD_RADIUS : 0,
-              borderTopWidth: item.topDivider ? StyleSheet.hairlineWidth : 0,
-            }}
-          >
-            <AgentRow
-              row={item.row}
-              level={item.level}
-              branch={item.branch}
-              stem={item.stem}
-              trunkLines={item.trunkLines}
-              tree={tree}
-            />
-          </View>
-        );
-      }}
-    />
-  );
+        }}
+      />
+    );
 
   const count = overview.liveCount;
   const subtitle = hasLiveAgent
@@ -501,7 +636,7 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
   if (isInspector) {
     return (
       <SheetPane surface="screen">
-        <AppBar title={gt`Agents`} subtitle={subtitle} />
+        <AppBar title={gt`Agents`} subtitle={subtitle} trailing={inspectorTrailing} />
         <ScreenContent insetHorizontal>{content}</ScreenContent>
       </SheetPane>
     );
@@ -509,7 +644,12 @@ export function ThreadAgentsSheet(props: ThreadAgentsSheetProps) {
 
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
-      <SheetHeader title={gt`Agents`} subtitle={subtitle} onClose={() => navigation.goBack()} />
+      <SheetHeader
+        title={gt`Agents`}
+        subtitle={subtitle}
+        trailing={viewSwitcher}
+        onClose={() => navigation.goBack()}
+      />
       <ScreenContent>{content}</ScreenContent>
     </View>
   );

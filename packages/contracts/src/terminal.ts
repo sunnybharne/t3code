@@ -243,6 +243,10 @@ const TerminalEnvValueSchema = Schema.String.check(Schema.isMaxLength(8_192));
 const TerminalEnvSchema = Schema.Record(TerminalEnvKeySchema, TerminalEnvValueSchema).check(
   Schema.isMaxProperties(128),
 );
+const TerminalCommandSchema = TrimmedNonEmptyStringSchema.check(Schema.isMaxLength(1024));
+const TerminalArgsSchema = Schema.Array(Schema.String.check(Schema.isMaxLength(8_192))).check(
+  Schema.isMaxLength(128),
+);
 
 export const TerminalThreadInput = Schema.Struct({
   threadId: TrimmedNonEmptyStringSchema,
@@ -263,6 +267,8 @@ export const TerminalOpenInput = Schema.Struct({
   cols: Schema.optional(TerminalColsSchema),
   rows: Schema.optional(TerminalRowsSchema),
   env: Schema.optional(TerminalEnvSchema),
+  command: Schema.optional(TerminalCommandSchema),
+  args: Schema.optional(TerminalArgsSchema),
   providerInstanceId: Schema.optional(ProviderInstanceId),
   stopOnSettle: Schema.optional(Schema.Boolean),
 });
@@ -287,6 +293,8 @@ export const TerminalAttachInput = Schema.Struct({
   cols: Schema.optional(TerminalColsSchema),
   rows: Schema.optional(TerminalRowsSchema),
   env: Schema.optional(TerminalEnvSchema),
+  command: Schema.optional(TerminalCommandSchema),
+  args: Schema.optional(TerminalArgsSchema),
   providerInstanceId: Schema.optional(ProviderInstanceId),
   stopOnSettle: Schema.optional(Schema.Boolean),
   restartIfNotRunning: Schema.optional(Schema.Boolean),
