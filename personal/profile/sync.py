@@ -33,6 +33,7 @@ PORTABLE_SETTINGS_KEYS: tuple[str, ...] = (
     "defaultModelSelection",
     "fallbackModelSelection",
     "subagentModelSelection",
+    "voiceCompanionModelSelection",
     "defaultRuntimeMode",
     "responseStreamingMode",
     "enableProviderUpdateChecks",
@@ -194,6 +195,9 @@ PORTABLE_READ_ALOUD_KEYS: tuple[str, ...] = (
     "language",
     "skipCodeBlocks",
     "backgroundPlayback",
+    "autoSpeakOnComplete",
+    "autoSpeakScope",
+    "autoSpeakAlerts",
 )
 
 

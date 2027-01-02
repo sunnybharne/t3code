@@ -45,6 +45,16 @@
       }
     ]
   },
+  "voiceCompanionModelSelection": {
+    "instanceId": "antigravity",
+    "model": "gemini-helium",
+    "options": [
+      {
+        "id": "thought_level",
+        "value": "low"
+      }
+    ]
+  },
   "projectSettingsFolded": true,
   "providerDisplayNamesMigrated": true,
   "githubStarPromptDismissed": true,

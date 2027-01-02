@@ -35,6 +35,11 @@ class SyncProfileTests(unittest.TestCase):
                     "model": "gemini-4-neon",
                     "options": [{"id": "thought_level", "value": "xhigh"}],
                 },
+                "voiceCompanionModelSelection": {
+                    "instanceId": "antigravity",
+                    "model": "gemini-helium",
+                    "options": [{"id": "thought_level", "value": "low"}],
+                },
                 # Sensitive / machine-local keys that MUST be stripped:
                 "projectSettingsOverrides": {"proj-1": {"worktreeBase": "/Users/alice/secret"}},
                 "worktreesDirectory": "/Users/alice/worktrees",
@@ -99,6 +104,9 @@ class SyncProfileTests(unittest.TestCase):
                     "language": "auto",
                     "skipCodeBlocks": True,
                     "backgroundPlayback": True,
+                    "autoSpeakOnComplete": "briefing",
+                    "autoSpeakScope": "background",
+                    "autoSpeakAlerts": True,
                 },
                 "unknownFutureClientSecret": "never-export",
             }
@@ -117,7 +125,16 @@ class SyncProfileTests(unittest.TestCase):
                     "usageHistoryRetentionDays",
                     "favorites",
                     "subagentModelSelection",
+                    "voiceCompanionModelSelection",
                     "providerInstances",
+                },
+            )
+            self.assertEqual(
+                exported_settings["voiceCompanionModelSelection"],
+                {
+                    "instanceId": "antigravity",
+                    "model": "gemini-helium",
+                    "options": [{"id": "thought_level", "value": "low"}],
                 },
             )
             self.assertEqual(
@@ -156,6 +173,9 @@ class SyncProfileTests(unittest.TestCase):
                 {"notificationMode", "inAppNotificationsEnabled", "fontSizeInterface", "readAloud"},
             )
             self.assertIsNone(exported_client["readAloud"]["environmentId"])
+            self.assertEqual(exported_client["readAloud"]["autoSpeakOnComplete"], "briefing")
+            self.assertEqual(exported_client["readAloud"]["autoSpeakScope"], "background")
+            self.assertTrue(exported_client["readAloud"]["autoSpeakAlerts"])
             client_text = (profile_dir / "client-settings.json").read_text(encoding="utf-8")
             for forbidden in (
                 "MacBook Pro Microphone",
@@ -203,6 +223,11 @@ class SyncProfileTests(unittest.TestCase):
             repo_settings = {
                 "defaultTheme": "sunny-hq",
                 "threadGroupsEnabled": True,
+                "voiceCompanionModelSelection": {
+                    "instanceId": "antigravity",
+                    "model": "gemini-helium",
+                    "options": [{"id": "thought_level", "value": "low"}],
+                },
                 # Even if a repo file somehow contained a non-portable key, apply must ignore it:
                 "mcpServers": {"injected": {"command": "evil"}},
                 "providerInstances": {
@@ -227,7 +252,14 @@ class SyncProfileTests(unittest.TestCase):
             repo_client = {
                 "fontSizeInterface": 16,
                 "voiceMicrophone": "",
-                "readAloud": {"provider": "local", "environmentId": None, "speed": 1.25},
+                "readAloud": {
+                    "provider": "local",
+                    "environmentId": None,
+                    "speed": 1.25,
+                    "autoSpeakOnComplete": "briefing",
+                    "autoSpeakScope": "all",
+                    "autoSpeakAlerts": False,
+                },
             }
             (profile_dir / "client-settings.json").write_text(
                 json.dumps(repo_client), encoding="utf-8"
@@ -238,6 +270,14 @@ class SyncProfileTests(unittest.TestCase):
             merged_settings = json.loads((target / "settings.json").read_text(encoding="utf-8"))
             self.assertEqual(merged_settings["defaultTheme"], "sunny-hq")
             self.assertTrue(merged_settings["threadGroupsEnabled"])
+            self.assertEqual(
+                merged_settings["voiceCompanionModelSelection"],
+                {
+                    "instanceId": "antigravity",
+                    "model": "gemini-helium",
+                    "options": [{"id": "thought_level", "value": "low"}],
+                },
+            )
             self.assertEqual(merged_settings["worktreesDirectory"], "/Users/bob/worktrees")
             self.assertEqual(
                 merged_settings["projectSettingsOverrides"], {"proj-1": {"autoPull": True}}
@@ -267,6 +307,9 @@ class SyncProfileTests(unittest.TestCase):
             self.assertEqual(merged_client["readAloud"]["environmentId"], "local-env")
             self.assertEqual(merged_client["readAloud"]["provider"], "local")
             self.assertEqual(merged_client["readAloud"]["speed"], 1.25)
+            self.assertEqual(merged_client["readAloud"]["autoSpeakOnComplete"], "briefing")
+            self.assertEqual(merged_client["readAloud"]["autoSpeakScope"], "all")
+            self.assertFalse(merged_client["readAloud"]["autoSpeakAlerts"])
             self.assertEqual(list(target.glob("*.tmp")), [])
 
     def test_dry_run_does_not_write_files(self) -> None:
